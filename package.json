@@ -1,0 +1,7 @@
+{
+  "name": "sh-3d",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build-offline.mjs"
+  }
+}

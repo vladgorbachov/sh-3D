@@ -1,0 +1,18 @@
+html, body { margin: 0; height: 100%; background: #0d1117; color: #c9d4e0;
+  font-family: Segoe UI, Arial, sans-serif; overflow: hidden; }
+#viewport { position: absolute; inset: 0; cursor: grab; }
+.panel { position: absolute; background: rgba(16,22,30,0.86);
+  border: 1px solid #243140; border-radius: 8px; padding: 10px 12px; font-size: 13px;
+  line-height: 1.5; backdrop-filter: blur(2px); }
+#legend { top: 12px; left: 12px; max-width: 360px; }
+#toolbar { top: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 6px; max-width: 220px; }
+#readout { bottom: 12px; left: 12px; min-width: 300px; }
+#help { bottom: 12px; right: 12px; max-width: 230px; color: #8595a6; }
+.hint { color: #8595a6; }
+.big { color: #ffd166; font-size: 15px; font-weight: bold; }
+button { background: #1b2735; color: #c9d4e0; border: 1px solid #2c3e52;
+  border-radius: 6px; padding: 7px 10px; font-size: 12px; cursor: pointer; }
+button:hover { background: #233547; }
+button.on { background: #2a9d8f; border-color: #2a9d8f; color: #05201c; font-weight: bold; }
+b { color: #e0fbfc; }
+kbd { background:#1b2735; border:1px solid #2c3e52; border-radius:4px; padding:0 5px; }

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEA HORSE — 3D масштабный чертёж (MVP)</title>
+<link rel="stylesheet" href="styles/viewer.css">
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="legend" class="panel"></div>
+  <div id="toolbar" class="panel">
+    <button id="btnRuler">Линейка</button>
+    <button id="btnClear">Сброс замера</button>
+    <button id="btnWater">Ватерлиния</button>
+    <button id="btnDecks">Палубы</button>
+    <button id="btnGrid">Сетка</button>
+    <button id="btnStructures">Structures</button>
+    <button id="btnThrusters">Thrusters</button>
+    <button id="btnReset">Вид по умолч.</button>
+  </div>
+  <div id="readout" class="panel"></div>
+  <div id="help" class="panel">
+    <b>Управление</b><br>
+    Вращать — ЛКМ, зум — колесо, панорама — ПКМ.<br>
+    Замер — кнопка «Линейка», затем два клика по корпусу (привязка к углам габарита).
+  </div>
+
+  <script src="vendor/three.r128.min.js"></script>
+  <script src="vendor/OrbitControls.js"></script>
+  <script src="data/hull-geometry.js"></script>
+  <script src="data/topside.js"></script>
+  <script src="src/ship-data.js"></script>
+  <script src="src/scene-setup.js"></script>
+  <script src="src/hull-envelope.js"></script>
+  <script src="src/annotations.js"></script>
+  <script src="src/topside.js"></script>
+  <script src="src/ruler.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
