@@ -414,6 +414,33 @@ const lightTiers = findNamed(mastGroup, 'LIGHT_TIERS');
   record('A6', fwdOk && aftOk, `FWD Z=${toMm(labels.FWD.z).toFixed(1)} mm, AFT Z=${toMm(labels.AFT.z).toFixed(1)} mm`);
 }
 
+{
+  const rulerLength = MAST_DIM.overall.totalHeight * MM_TO_SCENE;
+  const labelOffset = rulerLength + scene(450);
+  const psLabelXmm = toMm(-labelOffset);
+  const groups = bracketGroupsByLabel(
+    lightTiers,
+    (_label, child) => child.userData.bracketRole === 'unused'
+  );
+  const meshes = meshesInGroups(groups);
+  if (!lightTiers) {
+    recordMissing('A7', 'LIGHT_TIERS module group');
+  } else if (groups.length === 0 || meshes.length === 0) {
+    recordMissing('A7', 'unused bracket group (userData.bracketRole === "unused")');
+  } else {
+    let maxUnusedX = -Infinity;
+    meshes.forEach((mesh) => {
+      maxUnusedX = Math.max(maxUnusedX, meshCentreMm(mesh).x);
+    });
+    const sameSign = (psLabelXmm < 0 && maxUnusedX < 0) || (psLabelXmm > 0 && maxUnusedX > 0);
+    record(
+      'A7',
+      sameSign,
+      `PS label X=${psLabelXmm.toFixed(1)} mm, max unused bracket X=${maxUnusedX.toFixed(1)} mm (same sign)`
+    );
+  }
+}
+
 // --- Group B ---
 {
   if (!lightTiers) {

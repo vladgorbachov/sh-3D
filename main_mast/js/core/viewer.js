@@ -248,16 +248,27 @@ const MastViewer = (() => {
     ctx.fillText(text, canvasSize / 2, canvasSize / 2);
 
     const texture = new THREE.CanvasTexture(canvas);
+    // flipY=false keeps canvas U aligned with world +X once the plane lies in XZ.
+    texture.flipY = false;
+
+    const geometry = new THREE.PlaneGeometry(sizeScene, sizeScene);
+    const uv = geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i += 1) {
+      uv.setY(i, 1 - uv.getY(i));
+    }
+
     const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(sizeScene, sizeScene),
+      geometry,
       new THREE.MeshBasicMaterial({
         map: texture,
         depthTest: false,
         transparent: true,
+        side: THREE.FrontSide,
       })
     );
     mesh.rotation.x = -Math.PI / 2;
     mesh.renderOrder = 1000;
+    mesh.userData.deckLabelText = text;
     return mesh;
   }
 

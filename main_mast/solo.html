@@ -111,9 +111,18 @@
         ctx.fillStyle = hex;
         ctx.fillText(text, canvasSize / 2, canvasSize / 2);
         var texture = new THREE.CanvasTexture(canvas);
-        var material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, side: THREE.DoubleSide });
-        var mesh = new THREE.Mesh(new THREE.PlaneGeometry(sizeScene, sizeScene), material);
+        texture.flipY = false;
+        var geometry = new THREE.PlaneGeometry(sizeScene, sizeScene);
+        var uv = geometry.attributes.uv;
+        for (var ui = 0; ui < uv.count; ui += 1) {
+          uv.setY(ui, 1 - uv.getY(ui));
+        }
+        var material = new THREE.MeshBasicMaterial({
+          map: texture, transparent: true, depthTest: false, side: THREE.FrontSide
+        });
+        var mesh = new THREE.Mesh(geometry, material);
         mesh.rotation.x = -Math.PI / 2;
+        mesh.userData.deckLabelText = text;
         return mesh;
       }
 
