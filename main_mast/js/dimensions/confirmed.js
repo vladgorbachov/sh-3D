@@ -47,8 +47,6 @@ const CONFIRMED = (() => {
     mastHoopCount: 3,
     // src: field measurement — protectors project forward, toward the bow
     mastHoopDirection: 'bow',
-    // src: field measurement — column wall to the cross bar, straight, pointing forward
-    protectorCentreStayLength: 500,
     // src: field measurement — straight portion of the cross bar, centred on the stay
     protectorCrossBarStraightLength: 700,
     // src: field measurement — the centre stay points straight forward

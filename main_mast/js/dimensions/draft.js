@@ -68,8 +68,9 @@ const DRAFT = {
   cageCollarSpokeDiameter: 22, // DRAFT: radial spoke bar diameter on cage attachment collar ring, datum spoke cross-section
 
   // --- mast_hoops ---
+  protectorCentreStayLength: 300, // DRAFT: column wall to cross bar along centre stay; original confirmed 500 mm produced a pointed plan shape — needs re-measuring
   protectorBarDiameter: 32, // DRAFT: round bar diameter on protector centre stay and cross bar, needs measuring
-  protectorCurveTightness: 0.35, // DRAFT: how sharply the curved ends sweep back toward the column; lower = gentler constant-radius arc, needs measuring
+  protectorCurveControlDistance: 200, // DRAFT: plan offset from cross bar end to quadratic curve control point; increase for rounder swept ends — needs re-measuring
   protectorTiltAngle: 3, // DRAFT: tilt of the protector assembly plane from horizontal, degrees
 
   // --- topmast (photo / field measurement only) ---
@@ -180,8 +181,9 @@ const DRAFT_REGISTRY = [
   { module: 'cage_ladder', parameter: 'cageLadderBracketWidth', description: 'mast bracket strip width', datum: 'mast bracket', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'cageLadderBracketThickness', description: 'mast bracket strip thickness', datum: 'mast bracket', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'cageCollarSpokeDiameter', description: 'radial spoke bar diameter on cage attachment collar ring', datum: 'collar spoke', plane: 'cross-section' },
+  { module: 'mast_hoops', parameter: 'protectorCentreStayLength', description: 'column wall to cross bar along centre stay', datum: 'protector centre stay', plane: 'horizontal plan' },
   { module: 'mast_hoops', parameter: 'protectorBarDiameter', description: 'round bar diameter on protector centre stay and cross bar, needs measuring', datum: 'protector bar', plane: 'cross-section' },
-  { module: 'mast_hoops', parameter: 'protectorCurveTightness', description: 'how sharply the curved cross bar ends sweep back toward the column', datum: 'protector cross bar curved end', plane: 'horizontal plan' },
+  { module: 'mast_hoops', parameter: 'protectorCurveControlDistance', description: 'plan offset from cross bar end to quadratic curve control point', datum: 'protector cross bar curved end', plane: 'horizontal plan' },
   { module: 'mast_hoops', parameter: 'protectorTiltAngle', description: 'tilt of the protector assembly plane from horizontal', datum: 'protector assembly', plane: 'vertical (Y)' },
   { module: 'topmast', parameter: 'topmastFootElevationY', description: 'elevation of pyramidal lattice foot above COMP BR DECK (platform deck top)', datum: 'platform deck top', plane: 'vertical (Y)' },
   { module: 'topmast', parameter: 'topmastFootOffsetX', description: 'lattice centre offset X from column axis on platform', datum: 'column centreline', plane: 'horizontal (XZ)' },

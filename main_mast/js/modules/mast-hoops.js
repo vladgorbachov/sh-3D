@@ -11,11 +11,11 @@ const MastHoopsModule = (() => {
   const dColDia = DimResolve.resolve(CONFIRMED.columnDiameter, null);
   const dHoopCount = DimResolve.resolve(CONFIRMED.mastHoopCount, null);
   const dDirection = DimResolve.resolve(CONFIRMED.protectorDirection, null);
-  const dStayLen = DimResolve.resolve(CONFIRMED.protectorCentreStayLength, null);
+  const dStayLen = DimResolve.resolve(null, DRAFT.protectorCentreStayLength);
   const dCrossStraight = DimResolve.resolve(CONFIRMED.protectorCrossBarStraightLength, null);
   const dGeometryUniform = DimResolve.resolve(CONFIRMED.protectorGeometryUniform, null);
   const dBarDia = DimResolve.resolve(null, DRAFT.protectorBarDiameter);
-  const dCurveTightness = DimResolve.resolve(null, DRAFT.protectorCurveTightness);
+  const dCurveControlDistance = DimResolve.resolve(null, DRAFT.protectorCurveControlDistance);
   const dTiltAngle = DimResolve.resolve(null, DRAFT.protectorTiltAngle);
 
   const QUARTER_TURN = Math.PI / 2; // derived from quarter turn in plan
@@ -25,7 +25,6 @@ const MastHoopsModule = (() => {
   const WELD_AZIMUTH_FROM_FORWARD_DEG = 60; // derived from weld points E and F on column circle
   const PLAN_FORWARD_MIN_Z_MM = 0; // derived from protector must sit forward of column centre
   const MIRROR_PLAN_TOLERANCE_MM = 1; // derived from port/starboard mirror check
-  const CURVE_CONTROL_CHORD_RATIO = 0.45; // derived from gentle outboard bulge on quadratic curve
   const WELD_POINT_TOLERANCE_MM = 2; // derived from column weld point identification
   const GEOMETRY_MATCH_TOLERANCE_MM = 0.5; // derived from identical protector instance comparison
   const COLUMN_INSIDE_TOLERANCE_MM = 0.01; // derived from weld-point radial comparison slack
@@ -36,8 +35,9 @@ const MastHoopsModule = (() => {
   const PORT_TANGENT_AXIS = Object.freeze({ x: -1, z: 0 }); // derived from port curve leaves D toward −X
 
   const buildDimMap = {
+    protectorCentreStayLength: dStayLen,
     protectorBarDiameter: dBarDia,
-    protectorCurveTightness: dCurveTightness,
+    protectorCurveControlDistance: dCurveControlDistance,
     protectorTiltAngle: dTiltAngle,
   };
 
@@ -46,7 +46,6 @@ const MastHoopsModule = (() => {
     usedConstants: [
       'mastHoopCount',
       'protectorDirection',
-      'protectorCentreStayLength',
       'protectorCrossBarStraightLength',
       'protectorGeometryUniform',
       'protector1AboveGussetTop',
@@ -225,7 +224,7 @@ const MastHoopsModule = (() => {
     };
     const pointF = { x: -pointE.x, z: pointE.z };
 
-    const controlOffsetMm = (pointC.x - pointE.x) * CURVE_CONTROL_CHORD_RATIO;
+    const controlOffsetMm = dCurveControlDistance.value;
     const stbdControl = { x: pointC.x + controlOffsetMm, z: pointC.z };
     const portControl = { x: pointD.x - controlOffsetMm, z: pointD.z };
 

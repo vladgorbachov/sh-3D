@@ -280,7 +280,7 @@ const CageLadderModule = (() => {
       pts.push(new THREE.Vector3(scene(p.x), y, scene(p.z)));
     }
     const curve = new THREE.CatmullRomCurve3(pts, true);
-    grp.add(GeomBuild.mesh(
+    const ringMesh = GeomBuild.mesh(
       new THREE.TubeGeometry(
         curve,
         RENDER_CONFIG.TUBE_PATH_SEGMENTS,
@@ -289,7 +289,10 @@ const CageLadderModule = (() => {
         true
       ),
       sources
-    ));
+    );
+    ringMesh.userData.partType = 'collar_ring';
+    ringMesh.userData.elevationMm = yMm;
+    grp.add(ringMesh);
   }
 
   /**
@@ -316,7 +319,7 @@ const CageLadderModule = (() => {
       pts.push(new THREE.Vector3(scene(p.x), y, scene(p.z)));
     }
     const curve = new THREE.CatmullRomCurve3(pts, false);
-    grp.add(GeomBuild.mesh(
+    const arcMesh = GeomBuild.mesh(
       new THREE.TubeGeometry(
         curve,
         RENDER_CONFIG.TUBE_PATH_SEGMENTS,
@@ -325,7 +328,13 @@ const CageLadderModule = (() => {
         false
       ),
       sources
-    ));
+    );
+    arcMesh.userData.partType = 'cage_hoop_arc';
+    arcMesh.userData.hoopElevationMm = yMm;
+    arcMesh.userData.arcRadiusMm = arcRadiusMm;
+    arcMesh.userData.portArcEnd = { x: -xEnd, z: arcEndZmm, az: azPort };
+    arcMesh.userData.stbdArcEnd = { x: xEnd, z: arcEndZmm, az: azStbd };
+    grp.add(arcMesh);
     return {
       portEnd: { x: -xEnd, z: arcEndZmm, az: azPort },
       stbdEnd: { x: xEnd, z: arcEndZmm, az: azStbd },
@@ -389,6 +398,10 @@ const CageLadderModule = (() => {
       scene(centre.z)
     );
     strip.rotation.y = Math.atan2(tanX, tanZ);
+    strip.userData.partType = 'cage_vertical_strip';
+    strip.userData.azimuthRad = azimuth;
+    strip.userData.yBottomMm = yBottomMm;
+    strip.userData.yTopMm = yTopMm;
     grp.add(strip);
   }
 
@@ -486,9 +499,10 @@ const CageLadderModule = (() => {
    * @param {number} barWidthScene
    * @param {number} barThickScene
    * @param {Array<'confirmed'|'draft'|null>} sources
+   * @param {'port'|'starboard'} side
    */
   function addHoopStrap(
-    grp, yMm, arcEnd, stileXmm, stileAftZmm, barWidthScene, barThickScene, sources
+    grp, yMm, arcEnd, stileXmm, stileAftZmm, barWidthScene, barThickScene, sources, side
   ) {
     const dirX = stileXmm - arcEnd.x;
     const dirZ = stileAftZmm - arcEnd.z;
@@ -503,6 +517,9 @@ const CageLadderModule = (() => {
     );
     strap.position.set(scene(midX), scene(yMm), scene(midZ));
     strap.rotation.y = Math.atan2(dirX, dirZ);
+    strap.userData.partType = 'cage_hoop_strap';
+    strap.userData.hoopElevationMm = yMm;
+    strap.userData.strapSide = side;
     grp.add(strap);
     return { lengthMm: len, dirX, dirZ, tanX, tanZ };
   }
@@ -523,12 +540,14 @@ const CageLadderModule = (() => {
       const az = (2 * Math.PI * i) / spokeCount;
       const inner = pointOnColumn(colRadiusMm, az);
       const outer = pointOnColumn(collarRadiusMm, az);
-      grp.add(GeomBuild.pipe(
+      const spoke = GeomBuild.pipe(
         new THREE.Vector3(scene(inner.x), y, scene(inner.z)),
         new THREE.Vector3(scene(outer.x), y, scene(outer.z)),
         tubeRadius,
         sources
-      ));
+      );
+      spoke.userData.partType = 'collar_spoke';
+      grp.add(spoke);
     }
   }
 
@@ -567,6 +586,7 @@ const CageLadderModule = (() => {
     );
     plate.position.set(scene(midX), scene(yMm), scene(midZ));
     plate.rotation.y = Math.atan2(dirX, dirZ);
+    plate.userData.partType = 'collar_connecting_plate';
     grp.add(plate);
     return {
       ringEdge,
@@ -592,6 +612,10 @@ const CageLadderModule = (() => {
       sources
     );
     stile.position.set(scene(xMm), yBottomScene + h / 2, scene(ladderPlaneZ));
+    stile.userData.partType = 'ladder_stile';
+    stile.userData.yBottomMm = yBottomScene * UNITS.SCENE_TO_MM;
+    stile.userData.yTopMm = yTopScene * UNITS.SCENE_TO_MM;
+    stile.userData.ladderPlaneZ = ladderPlaneZ;
     grp.add(stile);
   }
 
@@ -609,6 +633,7 @@ const CageLadderModule = (() => {
       sources
     );
     rung.position.set(0, scene(yMm), scene(ladderPlaneZ));
+    rung.userData.partType = 'ladder_rung';
     grp.add(rung);
   }
 
@@ -661,6 +686,7 @@ const CageLadderModule = (() => {
     );
     bracket.position.set(scene(midX), y, scene(midZ));
     bracket.rotation.y = azimuth;
+    bracket.userData.partType = 'mast_bracket';
     grp.add(bracket);
   }
 
@@ -998,12 +1024,12 @@ const CageLadderModule = (() => {
       );
       const portStrap = addHoopStrap(
         grp, yMm, arcEnds.portEnd, -stileCenterX, stileAftZ,
-        barWidthScene, barThickScene, cageHoopSources
+        barWidthScene, barThickScene, cageHoopSources, 'port'
       );
       strapResults.push({ ...portStrap, side: `hoop ${hoopIdx + 1} port strap`, yMm });
       const stbdStrap = addHoopStrap(
         grp, yMm, arcEnds.stbdEnd, stileCenterX, stileAftZ,
-        barWidthScene, barThickScene, cageHoopSources
+        barWidthScene, barThickScene, cageHoopSources, 'starboard'
       );
       strapResults.push({ ...stbdStrap, side: `hoop ${hoopIdx + 1} starboard strap`, yMm });
     });
@@ -1111,6 +1137,10 @@ const CageLadderModule = (() => {
       newCollarRingDiameterMm: newCollarDiameter,
       collarElevations,
       hoopElevations,
+      arcRadius,
+      arcEndZ,
+      hoopTubeWidth,
+      ladderPlaneZ,
     };
 
     return grp;

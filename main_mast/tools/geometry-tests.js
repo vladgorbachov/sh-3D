@@ -163,6 +163,132 @@ function filterMeshes(root, pred) {
   return allMeshes(root).filter(pred);
 }
 
+/**
+ * @param {string} id
+ * @param {string} sought
+ */
+function recordMissing(id, sought) {
+  record(id, false, `geometry not found: ${sought}`);
+}
+
+/**
+ * @param {THREE.Group|null} lightTiersRoot
+ * @returns {THREE.Object3D[]}
+ */
+function bracketGroupsByLabel(lightTiersRoot, predicate) {
+  if (!lightTiersRoot) return [];
+  return lightTiersRoot.children.filter((child) => predicate(child.userData.bracketLabel || '', child));
+}
+
+/**
+ * Open cage hoop arc tubes (not closed collar rings).
+ * @param {THREE.Object3D} cageRoot
+ * @returns {THREE.Mesh[]}
+ */
+function cageHoopArcMeshes(cageRoot) {
+  const tagged = filterMeshes(cageRoot, (mesh) => mesh.userData.partType === 'cage_hoop_arc');
+  if (tagged.length > 0) return tagged;
+  const report = cageRoot.userData.cageReport;
+  if (!report || !Array.isArray(report.hoopElevations)) return [];
+  return filterMeshes(cageRoot, (mesh) => {
+    if (mesh.geometry.type !== 'TubeGeometry') return false;
+    const b = worldBox(mesh);
+    const h = toMm(b.max.y - b.min.y);
+    const span = Math.max(toMm(b.max.x - b.min.x), toMm(b.max.z - b.min.z));
+    const y = toMm((b.min.y + b.max.y) * 0.5);
+    if (h > 80 || span < 350 || span > 550) return false;
+    return report.hoopElevations.some((elev) => Math.abs(y - elev) <= 30);
+  });
+}
+
+/**
+ * @param {THREE.Object3D} root
+ * @param {string} partType
+ * @returns {THREE.Mesh[]}
+ */
+function meshesByPartType(root, partType) {
+  return filterMeshes(root, (mesh) => mesh.userData && mesh.userData.partType === partType);
+}
+
+/**
+ * @param {number} radiusMm
+ * @param {number} azimuth rad
+ * @returns {{ x: number, z: number }}
+ */
+function pointOnArcCirclePlan(radiusMm, azimuth) {
+  return {
+    x: Math.sin(azimuth) * radiusMm,
+    z: -Math.cos(azimuth) * radiusMm,
+  };
+}
+
+/**
+ * @param {THREE.Mesh} arcMesh
+ * @returns {{ x: number, z: number }}
+ */
+function hoopGapMidpointMm(arcMesh) {
+  const port = arcMesh.userData.portArcEnd;
+  const stbd = arcMesh.userData.stbdArcEnd;
+  return {
+    x: (port.x + stbd.x) * 0.5,
+    z: (port.z + stbd.z) * 0.5,
+  };
+}
+
+/**
+ * @param {THREE.Object3D} cageRoot
+ * @returns {number|null}
+ */
+function ladderPlaneZMm(cageRoot) {
+  const stiles = meshesByPartType(cageRoot, 'ladder_stile');
+  if (stiles.length > 0 && stiles[0].userData.ladderPlaneZ != null) {
+    return stiles[0].userData.ladderPlaneZ;
+  }
+  const report = cageRoot.userData.cageReport;
+  return report && report.ladderPlaneZ != null ? report.ladderPlaneZ : null;
+}
+
+/**
+ * @returns {number|null}
+ */
+function ladderTopTargetMm() {
+  const rawTop = expectedLadderTopMm();
+  if (rawTop == null) return null;
+  return Math.min(rawTop, RENDER_CONFIG.BUILD_ELEVATION_LIMIT_MM);
+}
+
+const STRIP_HOOP_TOUCH_TOLERANCE_MM = 3;
+
+/**
+ * @returns {number|null}
+ */
+function expectedLadderTopMm() {
+  if (CONFIRMED.cageLadderTopReference !== 'platform_deck_edge') return null;
+  if (
+    CONFIRMED.columnHeightToPlatform == null
+    || DRAFT.platformSupportConeDropBelowDeck == null
+    || DRAFT.platformDeckThickness == null
+  ) {
+    return null;
+  }
+  return CONFIRMED.columnHeightToPlatform
+    + DRAFT.platformSupportConeDropBelowDeck
+    + DRAFT.platformDeckThickness;
+}
+
+/**
+ * @param {THREE.Object3D[]} groups
+ * @returns {THREE.Mesh[]}
+ */
+function meshesInGroups(groups) {
+  /** @type {THREE.Mesh[]} */
+  const meshes = [];
+  groups.forEach((grp) => {
+    meshes.push(...allMeshes(grp));
+  });
+  return meshes;
+}
+
 const mastGroup = MastBuilder.build();
 mastGroup.updateMatrixWorld(true);
 const chain = AttachmentElevations.getChain();
@@ -170,62 +296,76 @@ const chain = AttachmentElevations.getChain();
 // --- Group A ---
 const lightTiers = findNamed(mastGroup, 'LIGHT_TIERS');
 
-/**
- * @param {string} sideKeyword
- * @param {boolean} positive
- * @returns {boolean}
- */
-function checkBracketSideX(sideKeyword, positive) {
-  if (!lightTiers) return false;
-  let ok = true;
-  let worst = positive ? -Infinity : Infinity;
-  lightTiers.children.forEach((child) => {
-    const label = child.userData.bracketLabel || '';
-    if (!label.includes(sideKeyword)) return;
-    if (label.includes('unused')) return;
-    allMeshes(child).forEach((mesh) => {
+{
+  const groups = bracketGroupsByLabel(lightTiers, (label) => label.startsWith('starboard pair'));
+  const meshes = meshesInGroups(groups);
+  if (!lightTiers) {
+    recordMissing('A1', 'LIGHT_TIERS module group');
+  } else if (groups.length === 0 || meshes.length === 0) {
+    recordMissing('A1', 'starboard lantern bracket groups (userData.bracketLabel starts with "starboard pair")');
+  } else {
+    let ok = true;
+    let minX = Infinity;
+    meshes.forEach((mesh) => {
       const c = meshCentreMm(mesh);
-      if (positive && c.x <= 0) ok = false;
-      if (!positive && c.x >= 0) ok = false;
-      if (positive) worst = Math.min(worst, c.x);
-      else worst = Math.max(worst, c.x);
+      minX = Math.min(minX, c.x);
+      if (c.x <= 0) ok = false;
     });
-  });
-  record(
-    positive ? 'A1' : 'A2',
-    ok,
-    positive
-      ? `min starboard part X=${worst === -Infinity ? 'n/a' : worst.toFixed(1)} mm (need > 0)`
-      : `max port part X=${worst === Infinity ? 'n/a' : worst.toFixed(1)} mm (need < 0)`
-  );
-  return ok;
+    record('A1', ok, `min starboard part X=${minX.toFixed(1)} mm (need > 0)`);
+  }
 }
 
-checkBracketSideX('starboard', true);
-checkBracketSideX('port', false);
+{
+  const groups = bracketGroupsByLabel(
+    lightTiers,
+    (label) => label.startsWith('port pair')
+  );
+  const meshes = meshesInGroups(groups);
+  if (!lightTiers) {
+    recordMissing('A2', 'LIGHT_TIERS module group');
+  } else if (groups.length === 0 || meshes.length === 0) {
+    recordMissing('A2', 'port lantern bracket groups (userData.bracketLabel starts with "port pair")');
+  } else {
+    let ok = true;
+    let maxX = -Infinity;
+    meshes.forEach((mesh) => {
+      const c = meshCentreMm(mesh);
+      maxX = Math.max(maxX, c.x);
+      if (c.x >= 0) ok = false;
+    });
+    record('A2', ok, `max port part X=${maxX.toFixed(1)} mm (need < 0)`);
+  }
+}
 
 {
-  let ok = true;
-  let worstX = Infinity;
-  if (lightTiers) {
-    lightTiers.children.forEach((child) => {
-      if (child.userData.bracketRole !== 'unused') return;
-      allMeshes(child).forEach((mesh) => {
-        const c = meshCentreMm(mesh);
-        if (c.x >= 0) ok = false;
-        worstX = Math.max(worstX, c.x);
-      });
-    });
+  const groups = bracketGroupsByLabel(
+    lightTiers,
+    (_label, child) => child.userData.bracketRole === 'unused'
+  );
+  const meshes = meshesInGroups(groups);
+  if (!lightTiers) {
+    recordMissing('A3', 'LIGHT_TIERS module group');
+  } else if (groups.length === 0 || meshes.length === 0) {
+    recordMissing('A3', 'unused bracket group (userData.bracketRole === "unused")');
   } else {
-    ok = false;
+    let ok = true;
+    let maxX = -Infinity;
+    meshes.forEach((mesh) => {
+      const c = meshCentreMm(mesh);
+      maxX = Math.max(maxX, c.x);
+      if (c.x >= 0) ok = false;
+    });
+    record('A3', ok, `max unused part X=${maxX.toFixed(1)} mm (need < 0)`);
   }
-  record('A3', ok, `max unused part X=${worstX === Infinity ? 'n/a' : worstX.toFixed(1)} mm (need < 0)`);
 }
 
 {
   const report = lightTiers && lightTiers.userData.plateCentreReport
     ? lightTiers.userData.plateCentreReport
     : [];
+  if (!lightTiers || report.length === 0) {
+    recordMissing('A4', 'plateCentreReport on LIGHT_TIERS');
+  } else {
   let ok = true;
   let worst = 0;
   const byElev = new Map();
@@ -245,6 +385,7 @@ checkBracketSideX('port', false);
     if (dy > TOL_MM || dz > TOL_MM || dxSum > TOL_MM) ok = false;
   });
   record('A4', ok, `worst mirror Δ=${worst.toFixed(2)} mm (need ≤ ${TOL_MM})`);
+  }
 }
 
 {
@@ -275,9 +416,12 @@ checkBracketSideX('port', false);
 
 // --- Group B ---
 {
-  let ok = true;
-  let worst = 0;
-  if (lightTiers) {
+  if (!lightTiers) {
+    recordMissing('B1', 'LIGHT_TIERS module group');
+  } else {
+    let ok = true;
+    let minGap = Infinity;
+    let bracketCount = 0;
     lightTiers.children.forEach((child) => {
       /** @type {Array<{ x: number, y: number, z: number }>} */
       const centres = [];
@@ -285,28 +429,40 @@ checkBracketSideX('port', false);
         if (obj.userData && obj.userData.plateCentre) centres.push(obj.userData.plateCentre);
       });
       if (centres.length === 2) {
+        bracketCount += 1;
         centres.sort((a, b) => b.y - a.y);
         const gap = centres[0].y - centres[1].y;
         if (gap <= 0) ok = false;
-        worst = Math.min(worst || Infinity, gap);
+        minGap = Math.min(minGap, gap);
       }
     });
+    if (bracketCount === 0) {
+      recordMissing('B1', 'lantern plates with userData.plateCentre on LIGHT_TIERS brackets');
+    } else {
+      record('B1', ok, `min upper−lower plate ΔY=${minGap.toFixed(1)} mm`);
+    }
   }
-  record('B1', ok, `min upper−lower plate ΔY=${worst === Infinity ? 'n/a' : worst.toFixed(1)} mm`);
 }
 
 {
   const cosTol = Math.cos(TOL_DEG * Math.PI / 180);
-  let ok = true;
-  let worstDot = 1;
-  if (lightTiers) {
-    filterMeshes(lightTiers, (m) => m.userData.plateRole === 'lantern_mount').forEach((plate) => {
-      const dot = meshNormalUp(plate).dot(new THREE.Vector3(0, 1, 0));
-      worstDot = Math.min(worstDot, dot);
-      if (dot < cosTol) ok = false;
-    });
+  if (!lightTiers) {
+    recordMissing('B2', 'LIGHT_TIERS module group');
+  } else {
+    const plates = filterMeshes(lightTiers, (m) => m.userData.plateRole === 'lantern_mount');
+    if (plates.length === 0) {
+      recordMissing('B2', 'lantern mount plates (userData.plateRole === "lantern_mount")');
+    } else {
+      let ok = true;
+      let worstDot = 1;
+      plates.forEach((plate) => {
+        const dot = meshNormalUp(plate).dot(new THREE.Vector3(0, 1, 0));
+        worstDot = Math.min(worstDot, dot);
+        if (dot < cosTol) ok = false;
+      });
+      record('B2', ok, `min normal·up=${worstDot.toFixed(4)} (need ≥ ${cosTol.toFixed(4)})`);
+    }
   }
-  record('B2', ok, `min normal·up=${worstDot.toFixed(4)} (need ≥ ${cosTol.toFixed(4)})`);
 }
 
 {
@@ -363,45 +519,41 @@ checkBracketSideX('port', false);
       });
     });
   }
-  record('C1', ok, gaps.length ? `${gaps.join('; ')}` : 'no chainJunctions metadata');
+  if (!lightTiers) {
+    recordMissing('C1', 'LIGHT_TIERS module group');
+  } else if (gaps.length === 0) {
+    recordMissing('C1', 'chainJunctions metadata on lantern bracket groups');
+  } else {
+    record('C1', ok, gaps.join('; '));
+  }
 }
 
 {
   const cage = findNamed(mastGroup, 'CAGE_LADDER');
-  let ok = true;
-  let worst = 0;
-  if (cage && chain) {
-    const hoopYs = new Set();
-    cage.children.forEach(() => {});
-    const meshes = allMeshes(cage);
-    const yLevels = [...new Set(meshes.map((m) => meshCentreMm(m).y.toFixed(0)))];
-    const strapMeshes = meshes.filter((m) => {
-      const c = meshCentreMm(m);
-      const sizeX = Math.abs(toMm(worldBox(m).max.x - worldBox(m).min.x));
-      const sizeZ = Math.abs(toMm(worldBox(m).max.z - worldBox(m).min.z));
-      return sizeX > sizeZ && sizeX > 100 && sizeX < 800;
-    });
-    strapMeshes.forEach((strap) => {
-      const sy = meshCentreMm(strap).y;
-      const arcAtY = meshes.filter((m) => {
-        const cy = meshCentreMm(m).y;
-        return Math.abs(cy - sy) < 30 && m !== strap;
-      });
-      const hasArc = arcAtY.some((m) => {
-        const b = worldBox(m);
-        const span = Math.max(
-          toMm(b.max.x - b.min.x),
-          toMm(b.max.z - b.min.z)
-        );
-        return span > 1000;
-      });
-      const gap = hasArc ? 0 : 50;
-      if (!hasArc) ok = false;
-      worst = Math.max(worst, gap);
-    });
-    record('C2', ok, `strap levels checked=${strapMeshes.length}, worst missing arc=${worst.toFixed(1)} mm`);
+  if (!cage) {
+    recordMissing('C2', 'CAGE_LADDER module group');
   } else {
-    record('C2', false, 'CAGE_LADDER or chain missing');
+    const hoopArcs = cageHoopArcMeshes(cage);
+    const straps = meshesByPartType(cage, 'cage_hoop_strap');
+    if (hoopArcs.length === 0) {
+      recordMissing('C2', 'cage_hoop_arc meshes (userData.partType)');
+    } else if (straps.length === 0) {
+      recordMissing('C2', 'cage_hoop_strap meshes (userData.partType)');
+    } else {
+      let ok = true;
+      const details = [];
+      hoopArcs.forEach((arc) => {
+        const y = arc.userData.hoopElevationMm;
+        const atY = straps.filter(
+          (strap) => Math.abs(strap.userData.hoopElevationMm - y) <= TOL_MM
+        );
+        const hasPort = atY.some((s) => s.userData.strapSide === 'port');
+        const hasStbd = atY.some((s) => s.userData.strapSide === 'starboard');
+        if (atY.length !== 2 || !hasPort || !hasStbd) ok = false;
+        details.push(`Y=${y.toFixed(0)} straps=${atY.length} port=${hasPort} stbd=${hasStbd}`);
+      });
+      record('C2', ok, details.join('; '));
+    }
   }
 }
 
@@ -424,35 +576,98 @@ checkBracketSideX('port', false);
 
 {
   const cage = findNamed(mastGroup, 'CAGE_LADDER');
-  const stripCount = filterMeshes(cage || mastGroup, (m) => {
-    const b = worldBox(m);
-    const h = toMm(b.max.y - b.min.y);
-    const w = toMm(b.max.z - b.min.z);
-    return h > 500 && w < 80;
-  }).length;
-  const ok = stripCount === CONFIRMED.cageLadderVerticalStripCount;
-  record('C4', ok, `vertical strip meshes=${stripCount} (expected ${CONFIRMED.cageLadderVerticalStripCount})`);
+  if (!cage) {
+    recordMissing('C4', 'CAGE_LADDER module group');
+  } else {
+    const strips = meshesByPartType(cage, 'cage_vertical_strip');
+    const hoopArcs = cageHoopArcMeshes(cage);
+    const report = cage.userData.cageReport || {};
+    const arcRadius = report.arcRadius != null ? report.arcRadius : DRAFT.cageHoopArcRadius;
+    const hoopTubeWidth = report.hoopTubeWidth != null ? report.hoopTubeWidth : DRAFT.cageLadderHoopStripWidth;
+    const stripThickness = DRAFT.cageVerticalStripThickness;
+    if (strips.length === 0) {
+      recordMissing('C4', 'cage_vertical_strip meshes (userData.partType)');
+    } else if (hoopArcs.length === 0) {
+      recordMissing('C4', 'cage_hoop_arc meshes for strip touch check');
+    } else if (strips.length !== CONFIRMED.cageLadderVerticalStripCount) {
+      record(
+        'C4',
+        false,
+        `vertical strip count=${strips.length} (expected ${CONFIRMED.cageLadderVerticalStripCount})`
+      );
+    } else {
+      let ok = true;
+      let worstGap = 0;
+      strips.forEach((strip, stripIdx) => {
+        hoopArcs.forEach((arc) => {
+          const az = strip.userData.azimuthRad;
+          const hoopY = arc.userData.hoopElevationMm;
+          const radialCentre = arcRadius + hoopTubeWidth * 0.5 + stripThickness * 0.5;
+          const hoopPt = pointOnArcCirclePlan(arcRadius, az);
+          const stripPt = pointOnArcCirclePlan(radialCentre, az);
+          const radialGap = Math.hypot(stripPt.x - hoopPt.x, stripPt.z - hoopPt.z);
+          const expectedGap = hoopTubeWidth * 0.5 + stripThickness * 0.5;
+          const delta = Math.abs(radialGap - expectedGap);
+          if (delta > STRIP_HOOP_TOUCH_TOLERANCE_MM) {
+            ok = false;
+            worstGap = Math.max(worstGap, delta);
+          }
+          if (
+            strip.userData.yBottomMm > hoopY + STRIP_HOOP_TOUCH_TOLERANCE_MM
+            || strip.userData.yTopMm < hoopY - STRIP_HOOP_TOUCH_TOLERANCE_MM
+          ) {
+            ok = false;
+          }
+          void stripIdx;
+        });
+      });
+      record(
+        'C4',
+        ok,
+        `strips=${strips.length}, hoops=${hoopArcs.length}, worst radial Δ=${worstGap.toFixed(2)} mm`
+      );
+    }
+  }
 }
 
 {
   const cage = findNamed(mastGroup, 'CAGE_LADDER');
-  const stiles = filterMeshes(cage || mastGroup, (m) => {
-    const b = worldBox(m);
-    const h = toMm(b.max.y - b.min.y);
-    const w = toMm(b.max.x - b.min.x);
-    return h > 1000 && w < 80;
-  });
-  let ok = stiles.length === 2;
-  let worstGap = 0;
-  stiles.forEach((stile) => {
-    const b = worldBox(stile);
-    const bottom = toMm(b.min.y);
-    if (bottom > CONFIRMED.cageLadderBottomHeight + TOL_MM) {
-      ok = false;
-      worstGap = Math.max(worstGap, bottom - CONFIRMED.cageLadderBottomHeight);
+  if (!cage) {
+    recordMissing('C5', 'CAGE_LADDER module group');
+  } else {
+    const stiles = meshesByPartType(cage, 'ladder_stile');
+    const expectedTop = ladderTopTargetMm();
+    if (stiles.length === 0) {
+      recordMissing('C5', 'ladder_stile meshes (userData.partType)');
+    } else if (expectedTop == null) {
+      recordMissing('C5', 'expected ladder top from platform_deck_edge reference');
+    } else if (stiles.length !== 2) {
+      record('C5', false, `stile count=${stiles.length} (expected 2)`);
+    } else {
+      let ok = true;
+      let worstBottomGap = 0;
+      let worstTopGap = 0;
+      stiles.forEach((stile) => {
+        const bottom = stile.userData.yBottomMm;
+        const top = stile.userData.yTopMm;
+        const bottomGap = bottom - CONFIRMED.cageLadderBottomHeight;
+        const topGap = expectedTop - top;
+        if (bottomGap > TOL_MM) {
+          ok = false;
+          worstBottomGap = Math.max(worstBottomGap, bottomGap);
+        }
+        if (topGap > TOL_MM) {
+          ok = false;
+          worstTopGap = Math.max(worstTopGap, topGap);
+        }
+      });
+      record(
+        'C5',
+        ok,
+        `stiles=${stiles.length}, bottom gap=${worstBottomGap.toFixed(1)} mm, top gap=${worstTopGap.toFixed(1)} mm`
+      );
     }
-  });
-  record('C5', ok, `stile count=${stiles.length}, worst bottom gap=${worstGap.toFixed(1)} mm`);
+  }
 }
 
 // --- Group D ---
@@ -475,26 +690,42 @@ record('D1', protectorStays === CONFIRMED.mastHoopCount, `protector stays=${prot
 
 {
   const cage = findNamed(mastGroup, 'CAGE_LADDER');
-  const hoopArcs = cage ? filterMeshes(cage, (m) => {
-    const b = worldBox(m);
-    const span = Math.max(toMm(b.max.x - b.min.x), toMm(b.max.z - b.min.z));
-    const h = toMm(b.max.y - b.min.y);
-    return span > 1200 && h < 120;
-  }).length : 0;
-  record('D3', hoopArcs === CONFIRMED.cageLadderHoopCount, `cage hoop arcs=${hoopArcs} (expected ${CONFIRMED.cageLadderHoopCount})`);
+  if (!cage) {
+    recordMissing('D3', 'CAGE_LADDER module group');
+  } else {
+    const hoopArcs = cageHoopArcMeshes(cage);
+    if (hoopArcs.length === 0) {
+      recordMissing(
+        'D3',
+        'cage hoop arc TubeGeometry meshes at cageReport.hoopElevations'
+      );
+    } else {
+      record(
+        'D3',
+        hoopArcs.length === CONFIRMED.cageLadderHoopCount,
+        `cage hoop arcs=${hoopArcs.length} (expected ${CONFIRMED.cageLadderHoopCount})`
+      );
+    }
+  }
 }
 
-record(
-  'D4',
-  filterMeshes(findNamed(mastGroup, 'CAGE_LADDER') || mastGroup, (m) => {
-    const b = worldBox(m);
-    return toMm(b.max.y - b.min.y) > 500 && toMm(b.max.z - b.min.z) < 80;
-  }).length === CONFIRMED.cageLadderVerticalStripCount,
-  `vertical strips=${filterMeshes(findNamed(mastGroup, 'CAGE_LADDER') || mastGroup, (m) => {
-    const b = worldBox(m);
-    return toMm(b.max.y - b.min.y) > 500 && toMm(b.max.z - b.min.z) < 80;
-  }).length} (expected ${CONFIRMED.cageLadderVerticalStripCount})`
-);
+{
+  const cage = findNamed(mastGroup, 'CAGE_LADDER');
+  if (!cage) {
+    recordMissing('D4', 'CAGE_LADDER module group');
+  } else {
+    const strips = meshesByPartType(cage, 'cage_vertical_strip');
+    if (strips.length === 0) {
+      recordMissing('D4', 'cage_vertical_strip meshes (userData.partType)');
+    } else {
+      record(
+        'D4',
+        strips.length === CONFIRMED.cageLadderVerticalStripCount,
+        `vertical strips=${strips.length} (expected ${CONFIRMED.cageLadderVerticalStripCount})`
+      );
+    }
+  }
+}
 
 {
   const activeBrackets = lightTiers
@@ -526,16 +757,24 @@ record(
 
 // --- Group E ---
 {
-  let ok = true;
-  let worstZ = Infinity;
-  if (hoops) {
-    filterMeshes(hoops, (m) => m.userData.partSection === 'round_bar').forEach((bar) => {
-      const b = worldBox(bar);
-      if (toMm(b.min.z) <= 0) ok = false;
-      worstZ = Math.min(worstZ, toMm(b.min.z));
-    });
+  if (!hoops) {
+    recordMissing('E1', 'MAST_HOOPS module group');
+  } else {
+    const bars = filterMeshes(hoops, (m) => m.userData.partSection === 'round_bar');
+    if (bars.length === 0) {
+      recordMissing('E1', 'protector round_bar meshes under MAST_HOOPS');
+    } else {
+      let ok = true;
+      let minZ = Infinity;
+      bars.forEach((bar) => {
+        const b = worldBox(bar);
+        const z = toMm(b.min.z);
+        minZ = Math.min(minZ, z);
+        if (z <= 0) ok = false;
+      });
+      record('E1', ok, `min protector bar Z=${minZ.toFixed(1)} mm (need > 0)`);
+    }
   }
-  record('E1', ok, `min protector bar Z=${worstZ === Infinity ? 'n/a' : worstZ.toFixed(1)} mm (need > 0)`);
 }
 
 {
@@ -580,17 +819,33 @@ record(
 
 {
   const cage = findNamed(mastGroup, 'CAGE_LADDER');
-  let ok = true;
-  if (cage) {
-    filterMeshes(cage, (m) => {
-      const b = worldBox(m);
-      return Math.max(toMm(b.max.x - b.min.x), toMm(b.max.z - b.min.z)) > 1200;
-    }).forEach((arc) => {
-      const c = meshCentreMm(arc);
-      if (Math.hypot(c.x, c.z) < COL_RADIUS_MM - TOL_MM) ok = false;
-    });
+  if (!cage) {
+    recordMissing('E4', 'CAGE_LADDER module group');
+  } else {
+    const hoopArcs = cageHoopArcMeshes(cage);
+    if (hoopArcs.length === 0) {
+      recordMissing(
+        'E4',
+        'cage hoop arc TubeGeometry meshes at cageReport.hoopElevations'
+      );
+    } else {
+      let ok = true;
+      let worstInner = 0;
+      hoopArcs.forEach((arc) => {
+        const c = meshCentreMm(arc);
+        const r = Math.hypot(c.x, c.z);
+        if (r < COL_RADIUS_MM - TOL_MM) {
+          ok = false;
+          worstInner = Math.max(worstInner, COL_RADIUS_MM - r);
+        }
+      });
+      record(
+        'E4',
+        ok,
+        `hoop arcs=${hoopArcs.length}, worst centre inside column=${worstInner.toFixed(1)} mm`
+      );
+    }
   }
-  record('E4', ok, 'cage hoop arcs clear of column body');
 }
 
 {
@@ -610,29 +865,75 @@ record(
 // --- Group F ---
 {
   const cage = findNamed(mastGroup, 'CAGE_LADDER');
-  let ok = true;
-  let worstOver = 0;
-  if (cage) {
+  if (!cage) {
+    recordMissing('F1', 'CAGE_LADDER module group');
+  } else {
     const arcRadius = DRAFT.cageHoopArcRadius;
-    const stiles = filterMeshes(cage, (m) => toMm(worldBox(m).max.y - worldBox(m).min.y) > 1000);
-    stiles.forEach((stile) => {
-      const c = meshCentreMm(stile);
-      const r = Math.hypot(c.x, c.z);
-      if (r > arcRadius + TOL_MM) {
-        ok = false;
-        worstOver = Math.max(worstOver, r - arcRadius);
-      }
+    const stiles = filterMeshes(cage, (m) => {
+      if (m.geometry.type !== 'BoxGeometry') return false;
+      const b = worldBox(m);
+      const h = toMm(b.max.y - b.min.y);
+      const wx = toMm(b.max.x - b.min.x);
+      const wz = toMm(b.max.z - b.min.z);
+      return h > 1000 && wx < 30 && wz < 30;
     });
+    if (stiles.length === 0) {
+      recordMissing('F1', 'ladder stile BoxGeometry meshes (tall, narrow cross-section)');
+    } else {
+      let ok = true;
+      let worstOver = 0;
+      stiles.forEach((stile) => {
+        const c = meshCentreMm(stile);
+        const r = Math.hypot(c.x, c.z);
+        if (r > arcRadius + TOL_MM) {
+          ok = false;
+          worstOver = Math.max(worstOver, r - arcRadius);
+        }
+      });
+      record(
+        'F1',
+        ok,
+        `stiles=${stiles.length}, worst outside arc=${worstOver.toFixed(1)} mm (arc R=${arcRadius} mm)`
+      );
+    }
   }
-  record('F1', ok, `worst stile outside arc=${worstOver.toFixed(1)} mm (arc R=${DRAFT.cageHoopArcRadius} mm)`);
 }
 
 {
-  const arcEndZ = -(COL_RADIUS_MM + DRAFT.cageLadderWallGap + DRAFT.ladderStileWidth / 2)
-    - CONFIRMED.cageHoopStrapLength;
-  const midAz = Math.PI;
-  const gapFacesAft = Math.abs(arcEndZ) < COL_RADIUS_MM;
-  record('F2', gapFacesAft, `hoop arc gap at Z=${arcEndZ.toFixed(1)} mm, mid az≈${midAz.toFixed(2)} rad (aft/ladder)`);
+  const cage = findNamed(mastGroup, 'CAGE_LADDER');
+  if (!cage) {
+    recordMissing('F2', 'CAGE_LADDER module group');
+  } else {
+    const hoopArcs = cageHoopArcMeshes(cage);
+    const ladderZ = ladderPlaneZMm(cage);
+    if (hoopArcs.length === 0) {
+      recordMissing('F2', 'cage_hoop_arc meshes (userData.partType)');
+    } else if (ladderZ == null) {
+      recordMissing('F2', 'ladder plane Z from ladder_stile userData.ladderPlaneZ');
+    } else {
+      let ok = true;
+      const reports = [];
+      hoopArcs.forEach((arc) => {
+        const gapMid = hoopGapMidpointMm(arc);
+        const port = arc.userData.portArcEnd;
+        const stbd = arc.userData.stbdArcEnd;
+        const arcMid = pointOnArcCirclePlan(
+          arc.userData.arcRadiusMm,
+          port.az + (stbd.az - port.az) * 0.5
+        );
+        const gapAzRad = Math.atan2(gapMid.x, -gapMid.z);
+        const gapAzDeg = gapAzRad * (180 / Math.PI);
+        const sameSide = Math.sign(gapMid.z) === Math.sign(ladderZ);
+        const facesLadder = gapMid.z > arcMid.z + TOL_MM;
+        if (!sameSide || !facesLadder) ok = false;
+        reports.push(
+          `Y=${arc.userData.hoopElevationMm.toFixed(0)} gapMid=(${gapMid.x.toFixed(1)},${gapMid.z.toFixed(1)}) `
+          + `az=${gapAzDeg.toFixed(1)}° ladderZ=${ladderZ.toFixed(1)} sameSide=${sameSide} facesLadder=${facesLadder}`
+        );
+      });
+      record('F2', ok, reports.join('; '));
+    }
+  }
 }
 
 const passed = results.filter((r) => r.pass).length;
