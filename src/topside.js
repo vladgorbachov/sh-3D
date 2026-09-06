@@ -8,11 +8,13 @@ const TOPSIDE_FACE_MAT = {
   color: 0x8b9a6b, metalness: 0.15, roughness: 0.8,
   transparent: true, opacity: 0.78, side: THREE.DoubleSide
 };
-const TOPSIDE_EDGE_MAT = { color: 0xa8b88a };
-const PROPULSION_MAT = {
-  color: 0x6c757d, metalness: 0.35, roughness: 0.65, side: THREE.DoubleSide
-};
+const HELIDECK_MAT = { color: 0xe0fbfc };
+const HOLD_COAMING_MAT = { color: 0x6b8e7f };
 const MOONPOOL_MAT = { color: 0x2a9d8f };
+const FALL_PIPE_MAT = {
+  color: 0x4a6fa5, metalness: 0.1, roughness: 0.85,
+  transparent: true, opacity: 0.75, side: THREE.DoubleSide
+};
 
 /**
  * Place an axis-aligned box by world min/max corners.
@@ -41,137 +43,257 @@ function topsideMaterial() {
   return new THREE.MeshStandardMaterial(TOPSIDE_FACE_MAT);
 }
 
-function propulsionMaterial() {
-  return new THREE.MeshStandardMaterial(PROPULSION_MAT);
-}
-
-function addEdges(group, mesh) {
-  if (!mesh) return;
-  group.add(new THREE.LineSegments(
-    new THREE.EdgesGeometry(mesh.geometry),
-    new THREE.LineBasicMaterial(TOPSIDE_EDGE_MAT)
-  ));
-}
-
 /**
- * Interpolate house half-beam between main deck and wheelhouse top.
+ * Interpolate accommodation half-beam between deck levels.
  * @param {number} zMid
  * @param {number} zBot
  * @param {number} zTop
- * @param {number} beamA
+ * @param {number} beamLow
  * @param {number} beamTop
  * @returns {number}
  */
-function houseHalfBeamAt(zMid, zBot, zTop, beamA, beamTop) {
+function halfBeamAt(zMid, zBot, zTop, beamLow, beamTop) {
   const t = (zMid - zBot) / (zTop - zBot);
-  return (beamA / 2) + t * ((beamTop / 2) - (beamA / 2));
+  return (beamLow / 2) + t * ((beamTop / 2) - (beamLow / 2));
 }
 
-function buildHouse(group) {
-  const h = TOPSIDE.house;
-  const mainDeck = HULL.decks.upper_deck;
+function buildAccommodationOld(group) {
+  const acc = TOPSIDE.accommodation.old;
   const mat = topsideMaterial();
+  const zBot = DECKS.main;
+  const zTop = DECKS.navigation;
   const levels = [
-    { z0: mainDeck, z1: h.deck_z.a },
-    { z0: h.deck_z.a, z1: h.deck_z.b },
-    { z0: h.deck_z.b, z1: h.deck_z.c },
-    { z0: h.deck_z.c, z1: h.deck_z.nav_bridge },
-    { z0: h.deck_z.nav_bridge, z1: h.deck_z.top }
+    { z0: DECKS.main, z1: DECKS.b },
+    { z0: DECKS.b, z1: DECKS.c },
+    { z0: DECKS.c, z1: DECKS.bridge },
+    { z0: DECKS.bridge, z1: DECKS.navigation }
   ];
 
   for (const lvl of levels) {
     const zMid = (lvl.z0 + lvl.z1) / 2;
-    const halfBeam = houseHalfBeamAt(
-      zMid, mainDeck, h.deck_z.top, h.beam_a, h.beam_wheelhouse
+    const halfBeam = halfBeamAt(zMid, zBot, zTop, acc.beam_low, acc.beam_top);
+    addBox(
+      group, acc.x0, acc.x1, -halfBeam, halfBeam, lvl.z0, lvl.z1, mat
     );
-    addEdges(group, addBox(group, h.x0, h.x1, -halfBeam, halfBeam, lvl.z0, lvl.z1, mat));
   }
-
-  const mastX = (h.x0 + h.x1) / 2;
-  const mastR = 0.4;
-  addEdges(group, addBox(
-    group, mastX - mastR, mastX + mastR, -mastR, mastR,
-    h.deck_z.top, h.mast_top_z, mat
-  ));
 }
 
-function buildSduTower(group) {
-  const sdu = TOPSIDE.sdu_tower;
-  const mp = TOPSIDE.moonpool;
-  const mainDeck = HULL.decks.upper_deck;
-  const [dx, dy] = sdu.footprint;
-  const hx = dx / 2;
-  const hy = dy / 2;
-  const x = sdu.x;
+/**
+ * Bridge wings extending outboard from the accommodation block at bridge deck.
+ * @param {THREE.Group} group
+ */
+function buildBridgeWings(group) {
+  const acc = TOPSIDE.accommodation.old;
+  const wings = acc.bridge_wings;
   const mat = topsideMaterial();
-  const pillarT = 0.35;
+  const zBot = DECKS.main;
+  const zTop = DECKS.navigation;
+  const halfBlock = halfBeamAt(wings.z, zBot, zTop, acc.beam_low, acc.beam_top);
+  const slabZ = wings.z;
+  const slabTop = slabZ + acc.beam_top / 20;
 
-  const corners = [
-    [x - hx, -hy], [x - hx, hy], [x + hx, -hy], [x + hx, hy]
-  ];
-  for (const [cx, cy] of corners) {
-    addEdges(group, addBox(
-      group, cx - pillarT / 2, cx + pillarT / 2,
-      cy - pillarT / 2, cy + pillarT / 2,
-      sdu.base_z, sdu.top_z, mat
-    ));
-  }
-
-  const frameGeo = new THREE.BoxGeometry(dx, dy, sdu.top_z - sdu.base_z);
-  const frame = new THREE.LineSegments(
-    new THREE.EdgesGeometry(frameGeo),
-    new THREE.LineBasicMaterial(TOPSIDE_EDGE_MAT)
+  addBox(
+    group, wings.x0, wings.x1, -wings.y_out, -halfBlock, slabZ, slabTop, mat
   );
-  frame.position.set(x, 0, (sdu.base_z + sdu.top_z) / 2);
-  group.add(frame);
+  addBox(
+    group, wings.x0, wings.x1, halfBlock, wings.y_out, slabZ, slabTop, mat
+  );
 
-  const funnelH = sdu.base_z - mainDeck;
-  const funnel = new THREE.Mesh(
-    new THREE.ConeGeometry(Math.min(dx, dy) * 0.35, funnelH, 8),
+  const railMat = new THREE.LineBasicMaterial(HELIDECK_MAT);
+  for (const y of [-wings.y_out, wings.y_out]) {
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(wings.x0, y, slabTop),
+        new THREE.Vector3(wings.x1, y, slabTop)
+      ]),
+      railMat
+    ));
+    for (const x of [wings.x0, wings.x1]) {
+      group.add(new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(x, y, slabZ),
+          new THREE.Vector3(x, y, slabTop)
+        ]),
+        railMat
+      ));
+    }
+  }
+}
+
+/**
+ * Vertical mast on the centreline from base_z to top_z.
+ * @param {THREE.Group} group
+ * @param {{ x: number, base_z: number, top_z: number }} mast
+ * @param {number} halfFoot - square footprint half-width (metres)
+ * @param {THREE.Material} mat
+ */
+function buildMastAt(group, mast, halfFoot, mat) {
+  addBox(
+    group,
+    mast.x - halfFoot, mast.x + halfFoot,
+    -halfFoot, halfFoot,
+    mast.base_z, mast.top_z,
     mat
   );
-  funnel.rotation.x = Math.PI;
-  funnel.position.set(x, 0, sdu.base_z - funnelH / 2);
-  group.add(funnel);
+}
 
-  const [mx, my] = mp.size;
-  const outlinePts = [
-    new THREE.Vector3(mp.x - mx / 2, -my / 2, mainDeck),
-    new THREE.Vector3(mp.x + mx / 2, -my / 2, mainDeck),
-    new THREE.Vector3(mp.x + mx / 2, my / 2, mainDeck),
-    new THREE.Vector3(mp.x - mx / 2, my / 2, mainDeck),
-    new THREE.Vector3(mp.x - mx / 2, -my / 2, mainDeck)
+/**
+ * Main and forecastle masts from TOPSIDE.masts.
+ * @param {THREE.Group} group
+ */
+function buildMasts(group) {
+  const mat = topsideMaterial();
+  const halfFoot = TOPSIDE.accommodation.old.beam_top / 20;
+  buildMastAt(group, TOPSIDE.masts.main, halfFoot, mat);
+  buildMastAt(group, TOPSIDE.masts.forecastle, halfFoot, mat);
+}
+
+function buildAccommodationNew(group) {
+  const acc = TOPSIDE.accommodation.new;
+  const deckZ = TOPSIDE.main_deck_z;
+  const mat = topsideMaterial();
+  const halfBeam = acc.beam / 2;
+
+  addBox(
+    group, acc.x0, acc.x1, -halfBeam, halfBeam, deckZ, acc.top_z, mat
+  );
+
+  if (acc.helideck) {
+    const padZ = acc.top_z;
+    const outlinePts = [
+      new THREE.Vector3(acc.x0, -halfBeam, padZ),
+      new THREE.Vector3(acc.x1, -halfBeam, padZ),
+      new THREE.Vector3(acc.x1, halfBeam, padZ),
+      new THREE.Vector3(acc.x0, halfBeam, padZ),
+      new THREE.Vector3(acc.x0, -halfBeam, padZ)
+    ];
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(outlinePts),
+      new THREE.LineBasicMaterial(HELIDECK_MAT)
+    ));
+    const cx = (acc.x0 + acc.x1) / 2;
+    const r = Math.min(acc.x1 - acc.x0, acc.beam) / 2;
+    const circlePts = [];
+    for (let i = 0; i <= 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
+      circlePts.push(new THREE.Vector3(
+        cx + r * Math.cos(ang), r * Math.sin(ang), padZ
+      ));
+    }
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(circlePts),
+      new THREE.LineBasicMaterial(HELIDECK_MAT)
+    ));
+    addLabel("Winch only", new THREE.Vector3(cx, 0, padZ + 0.5), 0xe0fbfc, group);
+  }
+
+  for (const funnel of acc.funnels) {
+    const len = funnel.top_z - acc.top_z;
+    if (len <= 0) continue;
+    const cyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(funnel.d / 2, funnel.d / 2, len, 10),
+      mat
+    );
+    cyl.rotation.x = Math.PI / 2;
+    cyl.position.set(funnel.x, funnel.y, acc.top_z + len / 2);
+    group.add(cyl);
+  }
+}
+
+function buildFpTower(group) {
+  const tower = TOPSIDE.fp_tower;
+  const mat = topsideMaterial();
+  addBox(
+    group,
+    tower.x0, tower.x1, -tower.y_half, tower.y_half,
+    tower.base_z, tower.top_z, mat
+  );
+}
+
+/**
+ * Rectangular moonpool opening marker on the main deck.
+ * @param {THREE.Group} group
+ */
+function buildMoonpool(group) {
+  const mp = TOPSIDE.moonpool;
+  const [sx, sy] = mp.size;
+  const hx = sx / 2;
+  const hy = sy / 2;
+  const z = mp.deck_z;
+  const pts = [
+    new THREE.Vector3(mp.x - hx, mp.y - hy, z),
+    new THREE.Vector3(mp.x + hx, mp.y - hy, z),
+    new THREE.Vector3(mp.x + hx, mp.y + hy, z),
+    new THREE.Vector3(mp.x - hx, mp.y + hy, z),
+    new THREE.Vector3(mp.x - hx, mp.y - hy, z)
   ];
   group.add(new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(outlinePts),
+    new THREE.BufferGeometry().setFromPoints(pts),
     new THREE.LineBasicMaterial(MOONPOOL_MAT)
   ));
 }
 
-function buildExcavators(group) {
-  const mat = topsideMaterial();
-  const pedestalR = 1.2;
-  const boomR = 0.45;
-  const sduX = TOPSIDE.sdu_tower.x;
+/**
+ * Vertical fall-pipe cylinder through the moonpool.
+ * @param {THREE.Group} group
+ */
+function buildFallPipe(group) {
+  const pipe = TOPSIDE.fall_pipe;
+  const len = pipe.top_z - pipe.bottom_z;
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(pipe.diameter / 2, pipe.diameter / 2, len, 12),
+    new THREE.MeshStandardMaterial(FALL_PIPE_MAT)
+  );
+  mesh.rotation.x = Math.PI / 2;
+  mesh.position.set(pipe.x, pipe.y, (pipe.top_z + pipe.bottom_z) / 2);
+  group.add(mesh);
+}
 
-  for (const ex of TOPSIDE.excavators) {
-    // TODO: TOPSIDE excavators lack Y (athwartships) position — placed on CL until data supplied.
-    const y = 0;
+/**
+ * Rectangular coaming ring around a hold opening.
+ * @param {THREE.Group} group
+ * @param {{ id: number, x0: number, x1: number }} hold
+ */
+function buildHoldCoaming(group, hold) {
+  const deckZ = TOPSIDE.main_deck_z;
+  const topZ = TOPSIDE.hold_coaming_z;
+  const hy = TOPSIDE.hold_y_half;
+  const holdGroup = new THREE.Group();
+  holdGroup.name = `hold_${hold.id}`;
 
-    addEdges(group, addBox(
-      group,
-      ex.x - pedestalR, ex.x + pedestalR,
-      y - pedestalR, y + pedestalR,
-      ex.pedestal_z, ex.pivot_z, mat
+  const outlinePts = [
+    new THREE.Vector3(hold.x0, -hy, deckZ),
+    new THREE.Vector3(hold.x1, -hy, deckZ),
+    new THREE.Vector3(hold.x1, hy, deckZ),
+    new THREE.Vector3(hold.x0, hy, deckZ),
+    new THREE.Vector3(hold.x0, -hy, deckZ)
+  ];
+  holdGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(outlinePts),
+    new THREE.LineBasicMaterial(HOLD_COAMING_MAT)
+  ));
+
+  const topOutline = outlinePts.map((p) => new THREE.Vector3(p.x, p.y, topZ));
+  topOutline.push(topOutline[0].clone());
+  holdGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(topOutline),
+    new THREE.LineBasicMaterial(HOLD_COAMING_MAT)
+  ));
+
+  const corners = [
+    [hold.x0, -hy], [hold.x1, -hy], [hold.x1, hy], [hold.x0, hy]
+  ];
+  for (const [cx, cy] of corners) {
+    holdGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(cx, cy, deckZ),
+        new THREE.Vector3(cx, cy, topZ)
+      ]),
+      new THREE.LineBasicMaterial(HOLD_COAMING_MAT)
     ));
-
-    const pivot = new THREE.Vector3(ex.x, y, ex.pivot_z);
-    const tip = new THREE.Vector3(sduX, y, ex.reach_top_z);
-    const mid = new THREE.Vector3().addVectors(pivot, tip).multiplyScalar(0.5);
-
-    addBoomSegment(group, pivot, mid, boomR, mat);
-    addBoomSegment(group, mid, tip, boomR * 0.85, mat);
   }
+
+  group.add(holdGroup);
 }
 
 /**
@@ -195,74 +317,77 @@ function addBoomSegment(group, a, b, radius, mat) {
   group.add(mesh);
 }
 
-function buildHoppers(group) {
-  const hop = TOPSIDE.hoppers;
-  const mainDeck = HULL.decks.upper_deck;
+function buildExcavators(group) {
   const mat = topsideMaterial();
+  const towerCx = (TOPSIDE.fp_tower.x0 + TOPSIDE.fp_tower.x1) / 2;
 
-  addEdges(group, addBox(
-    group, hop.x0, hop.x1, hop.y_inner, hop.y_outer, mainDeck, hop.top_z, mat
-  ));
-  addEdges(group, addBox(
-    group, hop.x0, hop.x1, -hop.y_outer, -hop.y_inner, mainDeck, hop.top_z, mat
-  ));
-}
+  for (const ex of TOPSIDE.excavators) {
+    const pedestalTop = ex.pedestal_z + ex.pedestal_h;
+    const halfFoot = ex.pedestal_h / 2;
+    const boomR = ex.pedestal_h / 6;
 
-function buildMainProps(group) {
-  const mat = propulsionMaterial();
-  for (const p of TOPSIDE.propulsion.main_props) {
-    const r = p.diameter / 2;
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, r, 10), mat);
-    mesh.rotation.z = Math.PI / 2;
-    mesh.position.set(p.x, p.y, p.z);
-    group.add(mesh);
+    addBox(
+      group,
+      ex.x - halfFoot, ex.x + halfFoot,
+      ex.y - halfFoot, ex.y + halfFoot,
+      ex.pedestal_z, pedestalTop, mat
+    );
+
+    const pivot = new THREE.Vector3(ex.x, ex.y, ex.pivot_z);
+    const tip = new THREE.Vector3(towerCx, ex.y, ex.reach_top_z);
+    const mid = new THREE.Vector3().addVectors(pivot, tip).multiplyScalar(0.5);
+
+    addBoomSegment(group, pivot, mid, boomR, mat);
+    addBoomSegment(group, mid, tip, boomR, mat);
   }
 }
 
-function buildAzimuthPods(group) {
-  const mat = new THREE.LineBasicMaterial({ color: PROPULSION_MAT.color });
-  for (const pod of TOPSIDE.propulsion.azimuth) {
-    // TODO: azimuth pod radius/length not in TOPSIDE — marker from pod.z to baseline only.
-    const pts = [
-      new THREE.Vector3(pod.x, pod.y, pod.z),
-      new THREE.Vector3(pod.x, pod.y, 0)
-    ];
-    group.add(new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(pts),
+function buildAftStructures(group) {
+  const mat = topsideMaterial();
+  const aft = TOPSIDE.aft;
+
+  for (const pc of aft.pipe_cases) {
+    const [dx, dz, dy] = pc.size;
+    addBox(
+      group,
+      pc.x, pc.x + dx,
+      pc.y, pc.y + dy,
+      pc.base_z, pc.base_z + dz,
       mat
-    ));
+    );
   }
-}
 
-function buildBowThruster(group) {
-  const bt = TOPSIDE.propulsion.bow_thruster;
-  const mat = propulsionMaterial();
-  const r = bt.diameter / 2;
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(r, r, bt.diameter, 8),
-    mat
+  const crane = aft.heila_crane;
+  const pedestalTop = crane.pedestal_z + crane.pedestal_h;
+  const halfFoot = crane.pedestal_h / 2;
+
+  addBox(
+    group,
+    crane.x - halfFoot, crane.x + halfFoot,
+    crane.y - halfFoot, crane.y + halfFoot,
+    crane.pedestal_z, pedestalTop, mat
   );
-  mesh.rotation.x = Math.PI / 2;
-  mesh.position.set(bt.x, bt.y, bt.z);
-  group.add(mesh);
-}
 
-function buildPropulsion(parent) {
-  propulsionGroup = new THREE.Group();
-  propulsionGroup.name = "propulsion";
-  buildMainProps(propulsionGroup);
-  buildAzimuthPods(propulsionGroup);
-  buildBowThruster(propulsionGroup);
-  parent.add(propulsionGroup);
+  const boomBase = new THREE.Vector3(crane.x, crane.y, pedestalTop);
+  const boomTip = new THREE.Vector3(crane.x, crane.y, crane.boom_reach_z);
+  addBoomSegment(group, boomBase, boomTip, crane.pedestal_h / 6, mat);
 }
 
 function buildStructures(parent) {
   structuresGroup = new THREE.Group();
   structuresGroup.name = "structures";
-  buildHouse(structuresGroup);
-  buildSduTower(structuresGroup);
+  buildAccommodationOld(structuresGroup);
+  buildBridgeWings(structuresGroup);
+  buildAccommodationNew(structuresGroup);
+  buildMasts(structuresGroup);
+  buildFpTower(structuresGroup);
+  buildMoonpool(structuresGroup);
+  buildFallPipe(structuresGroup);
+  for (const hold of TOPSIDE.holds) {
+    buildHoldCoaming(structuresGroup, hold);
+  }
   buildExcavators(structuresGroup);
-  buildHoppers(structuresGroup);
+  buildAftStructures(structuresGroup);
   parent.add(structuresGroup);
 }
 
@@ -270,6 +395,11 @@ function buildTopside() {
   topsideGroup = new THREE.Group();
   topsideGroup.name = "topside";
   buildStructures(topsideGroup);
-  buildPropulsion(topsideGroup);
+
+  propulsionGroup = new THREE.Group();
+  propulsionGroup.name = "propulsion";
+  buildPropulsion(propulsionGroup);
+  topsideGroup.add(propulsionGroup);
+
   scene.add(topsideGroup);
 }

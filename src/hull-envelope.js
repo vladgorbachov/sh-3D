@@ -1,7 +1,6 @@
 "use strict";
 
-const HULL_STATION_STEP = 1.0; // metres between loft stations
-const STEM_HALF_BEAM_EPS = 0.05; // metres: section collapses to centreline stem
+const HULL_STATION_STEP = 0.5; // metres between loft stations (finer for rounded sections)
 
 let hullMesh;
 let bulbMesh;
@@ -69,71 +68,136 @@ function buildStations() {
 }
 
 /**
- * Four corners of a transverse section (port bottom, stbd bottom, stbd deck, port deck).
- * Collapses to the centreline stem when half-beam is near zero.
- * @param {{ x: number, hb: number, keelZ: number, deckZ: number }} st
- * @returns {THREE.Vector3[]}
+ * Starboard-half profile with a fixed point count for every station.
+ * @param {number} hb
+ * @param {number} keelZ
+ * @param {number} deckZ
+ * @returns {number[][]}
  */
-function stationVerts(st) {
-  const { x, hb, keelZ, deckZ } = st;
-  if (hb <= STEM_HALF_BEAM_EPS) {
-    const keel = new THREE.Vector3(x, 0, keelZ);
-    const deck = new THREE.Vector3(x, 0, deckZ);
-    return [keel, keel, deck, deck];
+function buildStbdHalfProfile(hb, keelZ, deckZ) {
+  const { bilge_radius: R, deck_edge_radius: Rd, arc_segments: nArc } = HULL.section;
+  const pts = [];
+
+  pts.push([0, keelZ]);
+  pts.push([hb > R ? hb - R : 0, keelZ]);
+
+  let cx;
+  let cz;
+  let radius;
+  if (hb > R) {
+    cx = hb - R;
+    cz = keelZ + R;
+    radius = R;
+  } else {
+    cx = 0;
+    cz = keelZ + hb;
+    radius = hb;
   }
-  return [
-    new THREE.Vector3(x, -hb, keelZ),
-    new THREE.Vector3(x, hb, keelZ),
-    new THREE.Vector3(x, hb, deckZ),
-    new THREE.Vector3(x, -hb, deckZ)
-  ];
+  for (let i = 0; i <= nArc; i++) {
+    const t = i / nArc;
+    const ang = -Math.PI / 2 + t * (Math.PI / 2);
+    pts.push([cx + radius * Math.cos(ang), cz + radius * Math.sin(ang)]);
+  }
+
+  pts.push([hb, deckZ - Rd]);
+
+  for (let i = 0; i <= nArc; i++) {
+    const t = i / nArc;
+    const ang = t * (Math.PI / 2);
+    pts.push([hb - Rd + Rd * Math.cos(ang), deckZ - Rd + Rd * Math.sin(ang)]);
+  }
+
+  pts.push([0, deckZ]);
+  return pts;
 }
 
 /**
- * Loft a closed hull shell between transverse sections.
+ * Closed (Y,Z) section loop mirrored to port; converted to world X station.
+ * @param {{ x: number, hb: number, keelZ: number, deckZ: number }} st
+ * @returns {THREE.Vector3[]}
+ */
+function buildSectionProfile(st) {
+  const stbd = buildStbdHalfProfile(st.hb, st.keelZ, st.deckZ);
+  const loop = stbd.slice();
+  for (let i = stbd.length - 2; i >= 1; i--) {
+    loop.push([-stbd[i][0], stbd[i][1]]);
+  }
+  return loop.map(([y, z]) => new THREE.Vector3(st.x, y, z));
+}
+
+/**
+ * Fan-triangulate a cap polygon; outward normal along +X when isBow, else -X.
+ * @param {number[]} indices
+ * @param {number} base
+ * @param {THREE.Vector3[]} ring
+ * @param {boolean} isBow
+ */
+function triangulateCap(indices, base, ring, isBow) {
+  const n = ring.length;
+  if (n < 3) return;
+  const center = new THREE.Vector3();
+  ring.forEach((v) => center.add(v));
+  center.divideScalar(n);
+  const ci = base + n;
+  for (let j = 0; j < n; j++) {
+    const j1 = (j + 1) % n;
+    if (isBow) {
+      indices.push(ci, base + j, base + j1);
+    } else {
+      indices.push(ci, base + j1, base + j);
+    }
+  }
+}
+
+/**
+ * Loft a closed hull shell between rounded transverse sections.
  * @param {{ x: number, hb: number, keelZ: number, deckZ: number }[]} stations
  * @returns {THREE.BufferGeometry}
  */
 function buildLoftHullGeometry(stations) {
+  const profiles = stations.map((st) => buildSectionProfile(st));
+  const nSt = profiles.length;
+  const nPts = profiles[0].length;
+  for (let i = 1; i < nSt; i++) {
+    if (profiles[i].length !== nPts) {
+      throw new Error(`Section vertex count mismatch at station ${i}`);
+    }
+  }
+
   const positions = [];
   const indices = [];
-  const vertsPerStation = 4;
 
-  for (let i = 0; i < stations.length; i++) {
-    stationVerts(stations[i]).forEach((v) => {
-      positions.push(v.x, v.y, v.z);
-    });
+  for (let i = 0; i < nSt; i++) {
+    profiles[i].forEach((v) => positions.push(v.x, v.y, v.z));
   }
 
-  function vi(station, corner) {
-    return station * vertsPerStation + corner;
+  for (let i = 0; i < nSt - 1; i++) {
+    const row0 = i * nPts;
+    const row1 = (i + 1) * nPts;
+    for (let j = 0; j < nPts; j++) {
+      const j1 = (j + 1) % nPts;
+      const a = row0 + j;
+      const b = row0 + j1;
+      const c = row1 + j1;
+      const d = row1 + j;
+      indices.push(a, b, c);
+      indices.push(a, c, d);
+    }
   }
 
-  for (let i = 0; i < stations.length - 1; i++) {
-    const i0 = i;
-    const i1 = i + 1;
-    // Bottom (keel surface)
-    indices.push(vi(i0, 0), vi(i1, 1), vi(i1, 0));
-    indices.push(vi(i0, 0), vi(i0, 1), vi(i1, 1));
-    // Deck (flat top)
-    indices.push(vi(i0, 3), vi(i0, 2), vi(i1, 2));
-    indices.push(vi(i0, 3), vi(i1, 2), vi(i1, 3));
-    // Port side
-    indices.push(vi(i0, 0), vi(i0, 3), vi(i1, 3));
-    indices.push(vi(i0, 0), vi(i1, 3), vi(i1, 0));
-    // Starboard side
-    indices.push(vi(i0, 1), vi(i1, 1), vi(i1, 2));
-    indices.push(vi(i0, 1), vi(i1, 2), vi(i0, 2));
-  }
+  const sternBase = 0;
+  const bowBase = (nSt - 1) * nPts;
+  const sternCenter = profiles[0].reduce(
+    (acc, v) => acc.add(v.clone()), new THREE.Vector3()
+  ).divideScalar(nPts);
+  const bowCenter = profiles[nSt - 1].reduce(
+    (acc, v) => acc.add(v.clone()), new THREE.Vector3()
+  ).divideScalar(nPts);
+  positions.push(sternCenter.x, sternCenter.y, sternCenter.z);
+  positions.push(bowCenter.x, bowCenter.y, bowCenter.z);
 
-  // Stern cap (x = 0)
-  indices.push(vi(0, 0), vi(0, 3), vi(0, 2));
-  indices.push(vi(0, 0), vi(0, 2), vi(0, 1));
-
-  // Bow cap (x = loa)
-  const last = stations.length - 1;
-  indices.push(vi(last, 0), vi(last, 1), vi(last, 2));
-  indices.push(vi(last, 0), vi(last, 2), vi(last, 3));
+  triangulateCap(indices, sternBase, profiles[0], false);
+  triangulateCap(indices, bowBase, profiles[nSt - 1], true);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -161,7 +225,7 @@ function buildBulbMesh() {
 }
 
 /**
- * Snap targets: section corners plus overall L/B/D extremes from HULL data.
+ * Snap targets from section profiles and documented L/B/D extremes.
  * @param {{ x: number, hb: number, keelZ: number, deckZ: number }[]} stations
  * @returns {THREE.Vector3[]}
  */
@@ -177,7 +241,7 @@ function buildHullSnapPoints(stations) {
   }
 
   for (const st of stations) {
-    stationVerts(st).forEach(add);
+    buildSectionProfile(st).forEach(add);
   }
 
   const loa = HULL.principal.loa;
@@ -186,17 +250,27 @@ function buildHullSnapPoints(stations) {
     (best, st) => (st.hb > best.hb ? st : best),
     stations[0]
   );
+  const { bilge_radius: R, deck_edge_radius: Rd } = HULL.section;
+  const sideY = maxHb;
+  const bottomZ = 0;
+  const deckZ = HULL.decks.upper_deck;
 
   add(new THREE.Vector3(0, 0, interp1D(HULL.keel, 0)));
   add(new THREE.Vector3(loa, 0, interp1D(HULL.keel, loa)));
-  add(new THREE.Vector3(0, 0, HULL.decks.upper_deck));
-  add(new THREE.Vector3(loa, 0, HULL.decks.upper_deck));
-  add(new THREE.Vector3(midSt.x, -maxHb, 0));
-  add(new THREE.Vector3(midSt.x, maxHb, 0));
-  add(new THREE.Vector3(midSt.x, -maxHb, HULL.decks.upper_deck));
-  add(new THREE.Vector3(midSt.x, maxHb, HULL.decks.upper_deck));
-  add(new THREE.Vector3(midSt.x, 0, 0));
-  add(new THREE.Vector3(midSt.x, 0, HULL.decks.upper_deck));
+  add(new THREE.Vector3(0, 0, deckZ));
+  add(new THREE.Vector3(loa, 0, deckZ));
+  add(new THREE.Vector3(midSt.x, -sideY, bottomZ));
+  add(new THREE.Vector3(midSt.x, sideY, bottomZ));
+  add(new THREE.Vector3(midSt.x, -sideY, deckZ));
+  add(new THREE.Vector3(midSt.x, sideY, deckZ));
+  add(new THREE.Vector3(midSt.x, -(sideY - R), bottomZ));
+  add(new THREE.Vector3(midSt.x, sideY - R, bottomZ));
+  add(new THREE.Vector3(midSt.x, -sideY, deckZ - Rd));
+  add(new THREE.Vector3(midSt.x, sideY, deckZ - Rd));
+  add(new THREE.Vector3(midSt.x, 0, bottomZ));
+  add(new THREE.Vector3(midSt.x, 0, deckZ));
+  add(new THREE.Vector3(0, 0, bottomZ));
+  add(new THREE.Vector3(loa, 0, bottomZ));
 
   return points;
 }

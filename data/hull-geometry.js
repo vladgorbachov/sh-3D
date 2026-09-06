@@ -58,5 +58,17 @@ const HULL = {
   sheer: [[0, 9.0], [162, 9.0]],
 
   // --- Bulbous bow (COARSE, optional schematic feature) -------------------
-  bulb: { x: 160.0, z: 1.3, length: 3.0, radius: 1.4 }
+  bulb: { x: 160.0, z: 1.3, length: 3.0, radius: 1.4 },
+
+  // --- Cross-section shape (COARSE) ---------------------------------------
+  // Each station section is built in the (Y,Z) plane from halfBeam/keel/sheer
+  // as a box with a rounded bilge and a slightly rounded deck edge:
+  //   CL bottom -> flat bottom -> bilge arc -> vertical side -> deck-edge arc
+  //   -> deck. Mirrored to port. Where halfBeam <= bilge_radius the flat
+  //   bottom vanishes and the section rounds fully (bow/stern).
+  section: {
+    bilge_radius: 2.5,      // turn of bilge
+    deck_edge_radius: 0.6,  // gunwale rounding
+    arc_segments: 6         // points per arc (smoothness)
+  }
 };

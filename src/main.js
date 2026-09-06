@@ -3,6 +3,7 @@
 function init() {
   setupScene();
   buildGrid();
+  buildDimensionAnnotations();
   buildAxes();
   buildHull();
   buildWaterline();

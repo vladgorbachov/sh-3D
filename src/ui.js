@@ -41,9 +41,9 @@ function resetView() {
 function updateLegend() {
   document.getElementById("legend").innerHTML =
     `<b>${SHIP.name}</b> · IMO ${SHIP.imo}<br>`
-    + `LOA ${SHIP.loa} · LPP ${SHIP.lpp} · B ${SHIP.beam} · D ${SHIP.depth} · T ${SHIP.draft} м<br>`
-    + `<span class="hint">Stage 1 — схематический корпус по HULL (лофтинг, COARSE обводы). `
-    + `Детализация — в следующих итерациях.</span>`;
+    + `LOA ${SHIP.loa} · LPP ${SHIP.lpp} · B ${SHIP.beam} · D ${SHIP.depth} · T ${SHIP.draft} m<br>`
+    + `<span class="hint">Stage 1 — scaled envelope (ship particulars). `
+    + `Hull form added by tracing.</span>`;
   updateReadout();
 }
 

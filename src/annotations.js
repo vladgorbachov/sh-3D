@@ -32,33 +32,81 @@ function buildWaterline() {
   scene.add(waterlineGroup);
 }
 
-// --- Deck reference planes (second deck + upper/main deck) -----------------
+// --- Deck reference planes from DECKS ---------------------------------------
 function buildDeckPlanes() {
   deckPlanesGroup = new THREE.Group();
-  addDeckReferencePlane(HULL.decks.second_deck, 0x5c7cfa, "secondDeck");
-  addDeckReferencePlane(HULL.decks.upper_deck, 0xe0fbfc, "upperDeck");
+  const loa = HULL.principal.loa;
+  const hullHalfB = hullMaxHalfBeam();
+  const acc = TOPSIDE.accommodation.old;
+
+  addDeckPlaneRect(
+    DECKS.lower_floor, 0, loa, hullHalfB, 0x3d5a6a, "lower_floor"
+  );
+  addDeckPlaneRect(
+    DECKS.second_deck, 0, loa, hullHalfB, 0x4a6fa5, "second_deck"
+  );
+  addDeckPlaneRect(DECKS.main, 0, loa, hullHalfB, 0xe0fbfc, "main");
+
+  const accDeckLevels = [
+    { z: DECKS.b, color: 0x5c7cfa, name: "b" },
+    { z: DECKS.c, color: 0x6b8e7f, name: "c" },
+    { z: DECKS.bridge, color: 0x8b9a6b, name: "bridge" },
+    { z: DECKS.navigation, color: 0xa8b88a, name: "navigation" }
+  ];
+  for (const lvl of accDeckLevels) {
+    const halfB = accHalfBeamAt(lvl.z, acc);
+    addDeckPlaneRect(lvl.z, acc.x0, acc.x1, halfB, lvl.color, lvl.name);
+  }
+
   scene.add(deckPlanesGroup);
 }
 
 /**
- * Semi-transparent reference plane at a deck Z level.
+ * Interpolate accommodation half-beam between main and navigation decks.
  * @param {number} z
+ * @param {{ beam_low: number, beam_top: number }} acc
+ * @returns {number}
+ */
+function accHalfBeamAt(z, acc) {
+  const zBot = DECKS.main;
+  const zTop = DECKS.navigation;
+  const t = (z - zBot) / (zTop - zBot);
+  return (acc.beam_low / 2) + t * ((acc.beam_top / 2) - (acc.beam_low / 2));
+}
+
+/**
+ * Semi-transparent deck plane with rectangular outline.
+ * @param {number} z
+ * @param {number} x0
+ * @param {number} x1
+ * @param {number} halfBeam
  * @param {number} color
  * @param {string} name
  */
-function addDeckReferencePlane(z, color, name) {
-  const loa = HULL.principal.loa;
-  const beam = HULL.principal.beam;
-  const m = PLANE_MARGIN;
-  const geo = new THREE.PlaneGeometry(loa + 2 * m, beam + 2 * m);
+function addDeckPlaneRect(z, x0, x1, halfBeam, color, name) {
+  const w = x1 - x0;
+  const h = halfBeam * 2;
+  if (w <= 0 || h <= 0) return;
+
   const mat = new THREE.MeshBasicMaterial({
     color, transparent: true, opacity: 0.12, side: THREE.DoubleSide
   });
-  const plane = new THREE.Mesh(geo, mat);
-  plane.position.set(loa / 2, 0, z);
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  plane.position.set((x0 + x1) / 2, 0, z);
   plane.name = name;
   deckPlanesGroup.add(plane);
-  addRectOutline(z, color, null, deckPlanesGroup);
+
+  const pts = [
+    new THREE.Vector3(x0, -halfBeam, z),
+    new THREE.Vector3(x1, -halfBeam, z),
+    new THREE.Vector3(x1, halfBeam, z),
+    new THREE.Vector3(x0, halfBeam, z),
+    new THREE.Vector3(x0, -halfBeam, z)
+  ];
+  deckPlanesGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color })
+  ));
 }
 
 // Rectangle outline at a given Z, spanning the hull footprint

@@ -61,20 +61,20 @@ function addRulerPoint(p) {
 function updateReadout() {
   const el = document.getElementById("readout");
   if (rulerPoints.length === 0) {
-    el.innerHTML = "Линейка выкл. — включите и кликните две точки на корпусе.";
+    el.innerHTML = "Ruler off — enable it and click two points on the hull.";
     return;
   }
   const f = v => `${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}`;
-  let html = `P1 (x,y,z): ${f(rulerPoints[0])} м`;
+  let html = `P1 (x,y,z): ${f(rulerPoints[0])} m`;
   if (rulerPoints.length === 2) {
     const a = rulerPoints[0], b = rulerPoints[1];
     const dL = Math.abs(b.x - a.x), dB = Math.abs(b.y - a.y), dH = Math.abs(b.z - a.z);
     const dist = a.distanceTo(b);
-    html += `<br>P2 (x,y,z): ${f(b)} м`
-      + `<br><span class="big">Расстояние: ${dist.toFixed(2)} м</span>`
-      + `<br>ΔL: ${dL.toFixed(2)} м &nbsp; ΔB: ${dB.toFixed(2)} м &nbsp; ΔH: ${dH.toFixed(2)} м`;
+    html += `<br>P2 (x,y,z): ${f(b)} m`
+      + `<br><span class="big">Distance: ${dist.toFixed(2)} m</span>`
+      + `<br>ΔL: ${dL.toFixed(2)} m &nbsp; ΔB: ${dB.toFixed(2)} m &nbsp; ΔH: ${dH.toFixed(2)} m`;
   } else {
-    html += `<br><span class="hint">Кликните вторую точку…</span>`;
+    html += `<br><span class="hint">Click the second point…</span>`;
   }
   el.innerHTML = html;
 }

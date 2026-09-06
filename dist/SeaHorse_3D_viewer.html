@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEA HORSE — 3D масштабный чертёж (MVP)</title>
+<title>Seahorse — 3D scaled plan (MVP)</title>
 <style>
 html, body { margin: 0; height: 100%; background: #0d1117; color: #c9d4e0;
   font-family: Segoe UI, Arial, sans-serif; overflow: hidden; }
@@ -30,20 +30,20 @@ kbd { background:#1b2735; border:1px solid #2c3e52; border-radius:4px; padding:0
   <div id="viewport"></div>
   <div id="legend" class="panel"></div>
   <div id="toolbar" class="panel">
-    <button id="btnRuler">Линейка</button>
-    <button id="btnClear">Сброс замера</button>
-    <button id="btnWater">Ватерлиния</button>
-    <button id="btnDecks">Палубы</button>
-    <button id="btnGrid">Сетка</button>
+    <button id="btnRuler">Ruler</button>
+    <button id="btnClear">Clear measurement</button>
+    <button id="btnWater">Waterline</button>
+    <button id="btnDecks">Decks</button>
+    <button id="btnGrid">Grid</button>
     <button id="btnStructures">Structures</button>
     <button id="btnThrusters">Thrusters</button>
-    <button id="btnReset">Вид по умолч.</button>
+    <button id="btnReset">Default view</button>
   </div>
   <div id="readout" class="panel"></div>
   <div id="help" class="panel">
-    <b>Управление</b><br>
-    Вращать — ЛКМ, зум — колесо, панорама — ПКМ.<br>
-    Замер — кнопка «Линейка», затем два клика по корпусу (привязка к углам габарита).
+    <b>Controls</b><br>
+    Rotate — LMB, zoom — wheel, pan — RMB.<br>
+    Measure — press Ruler, then click two points on the hull (snaps to envelope corners).
   </div>
 
   <script>/**
@@ -1100,6 +1100,62 @@ kbd { background:#1b2735; border:1px solid #2c3e52; border-radius:4px; padding:0
 } )();
 </script>
   <script>/* ===========================================================================
+ * Seahorse (IMO 8213744) - canonical vertical deck arrangement.
+ * Bottom -> top, per the GA side view, with realistic deck-to-deck spacing
+ * (~2.7-3.3 m). Frame: Z=0 baseline, +up. Units: metres.
+ *
+ * Ship-specific: the cargo holds sit ON the main deck (they are NOT inside the
+ * hull). Structures (holds, FP tower, etc.) stand on the main deck.
+ *
+ * CONFIDENCE: EXACT from the anodes plan / moulded depth; COARSE for the
+ * interior engine-room decks and the navigation deck.
+ *
+ * Top-level const (no ES modules; concatenated after hull-geometry.js).
+ * ========================================================================= */
+
+const DECKS = {
+  lower_floor: 1.5,   // COARSE (tank top / engine-room floor; main engines stand here)
+  second_deck: 5.2,   // COARSE (engine room, below the main deck)
+  main:        9.0,   // EXACT  (moulded depth; continuous main deck)
+  b:          12.3,   // EXACT  (forecastle + accommodation living, old & new)
+  c:          14.8,   // EXACT  (old accom living; new accom roof = helideck "Winch only")
+  bridge:     17.6,   // EXACT  (bridge / wheelhouse deck)
+  navigation: 20.3    // COARSE (navigation deck = weather-deck roof of the bridge)
+};
+
+
+/* ===========================================================================
+ * Seahorse (IMO 8213744) - principal dimensions for viewer annotations.
+ * Frame: X=0 stern, +X bow; Y=0 CL, +SB; Z=0 baseline, +up. Units: metres.
+ * EXACT - from the spec sheet / GA / owner-supplied figures.
+ * ========================================================================= */
+
+const DIMENSIONS = {
+
+  loa: 162.0,            // EXACT (length over all)
+  lpp: 153.2,            // EXACT (length between perpendiculars)
+  beam: 38.0,            // EXACT (moulded breadth)
+  depth: 9.0,            // EXACT (moulded depth = main deck)
+
+  draft_summer: 6.34,    // EXACT (summer load draft)
+
+  // GA air-draft dimension: 38.0 m from keel (baseline) to the truck of the
+  // MAIN mast. The main mast stands on the forward superstructure.
+  // => highest point of the vessel is at z = 38.0 m above baseline.
+  air_draft: { value: 38.0, datum: "keel_to_mainmast_truck" },   // EXACT (GA)
+  top_z: 38.0,           // EXACT (= air_draft.value; tallest point = main mast truck)
+
+  // Annotations to render in the viewer (beam + height), alongside the X ruler.
+  annotate: {
+    beam:   { label: "B = 38.0 m",                       axis: "Y", at_x: 76.0, z: 9.0 },
+    height: { label: "Air draft 38.0 m (keel to mast)",  axis: "Z", from_z: 0.0, to_z: 38.0 }
+  },
+
+  note: "Air draft per GA = 38.0 m, keel to main-mast truck. Main mast is on the forward superstructure (not aft). Earlier 31 m @ 5.5 m figure superseded. Tallest structure (main mast) must reach z = 38.0; FP tower (30 m) stays below it."
+};
+
+
+/* ===========================================================================
  * SEA HORSE (IMO 8213744) - Stage 1 hull geometry (schematic, scaled).
  *
  * Coordinate frame (locked): X = 0 at stern extremity, +X forward to the bow
@@ -1159,70 +1215,242 @@ const HULL = {
   sheer: [[0, 9.0], [162, 9.0]],
 
   // --- Bulbous bow (COARSE, optional schematic feature) -------------------
-  bulb: { x: 160.0, z: 1.3, length: 3.0, radius: 1.4 }
+  bulb: { x: 160.0, z: 1.3, length: 3.0, radius: 1.4 },
+
+  // --- Cross-section shape (COARSE) ---------------------------------------
+  // Each station section is built in the (Y,Z) plane from halfBeam/keel/sheer
+  // as a box with a rounded bilge and a slightly rounded deck edge:
+  //   CL bottom -> flat bottom -> bilge arc -> vertical side -> deck-edge arc
+  //   -> deck. Mirrored to port. Where halfBeam <= bilge_radius the flat
+  //   bottom vanishes and the section rounds fully (bow/stern).
+  section: {
+    bilge_radius: 2.5,      // turn of bilge
+    deck_edge_radius: 0.6,  // gunwale rounding
+    arc_segments: 6         // points per arc (smoothness)
+  }
+};
+
+
+/* ===========================================================================
+ * Seahorse (IMO 8213744) - underwater stern propulsion.
+ * Twin-screw CPP arrangement: 2 controllable-pitch propellers, 2 spade rudders,
+ * 2 stern tubes (faired bossings) and a central skeg.
+ *
+ * Sources: General Arrangement (side view + lower floor aft) for the layout;
+ * drydock photographs for shapes (4-blade CPP, spade rudders, ducted thrusters).
+ *
+ * Marine frame (same as HULL): X=0 stern -> +X bow; Y=0 centreline, +SB;
+ * Z=0 baseline, +up. Units: metres.
+ *
+ * CONFIDENCE:
+ *   EXACT  - counts/types confirmed from GA, photos and the spec sheet.
+ *   COARSE - dimensions/positions: GA is low resolution, so scaled to known
+ *            particulars (loa 162.0, beam 38.0, depth 9.0, draft 6.34).
+ *
+ * No fabricated values: every number is EXACT or a COARSE scaled estimate.
+ * Items that could not be located on the low-res GA are in PROPULSION.open.
+ *
+ * Top-level const (no ES modules; concatenated after hull-geometry.js).
+ * ========================================================================= */
+
+const PROPULSION = {
+
+  shaft_y: 9.0,          // COARSE (half-spacing of the two shaft lines from CL)
+  shaft_z: 2.5,          // MEASURED from drydock photos (prop in lower third; bottom blade ~0.3 m over keel)
+
+  // 2x controllable-pitch propellers, 4 blades each. Mirrored at y = +-shaft_y.
+  // Realistic form: large CPP hub with a rounded aft cap, skewed/raked/twisted
+  // blades that taper from root to tip (not flat plates).
+  propellers: {
+    count: 2,            // EXACT (port + starboard, twin screw)
+    blades: 4,           // EXACT (drydock photos)
+    type: "CPP",         // EXACT (spec: pitch propellers)
+    diameter: 4.4,       // MEASURED from drydock photos (~lower-third fit)
+    hub_d: 1.4,          // COARSE (large CPP boss)
+    hub_len: 2.0,        // COARSE (axial length of the boss)
+    hub_cap_len: 0.8,    // COARSE (rounded aft cap)
+    root_chord: 1.4,     // COARSE (blade chord at the root)
+    tip_chord: 0.7,      // COARSE (blade chord at the tip)
+    skew_deg: 22.0,      // COARSE (blade skew)
+    rake_deg: 8.0,       // COARSE (blade rake aft)
+    pitch_ratio: 0.9,    // COARSE (P/D -> blade twist along the span)
+    x: 8.0               // COARSE (propeller plane, near AP)
+    // y = +-shaft_y, z = shaft_z
+  },
+
+  // 2x spade rudders behind each propeller: foil section (rounded leading edge,
+  // tapered trailing edge), tapering in planform, with a rudder stock.
+  rudders: {
+    count: 2,            // EXACT
+    type: "spade",       // COARSE (from photos)
+    x: 3.5,              // COARSE (aft of the propellers)
+    top_z: 6.5,          // COARSE
+    bottom_z: 0.8,       // COARSE
+    root_chord: 3.5,     // COARSE (fore-aft chord at the top)
+    tip_chord: 2.4,      // COARSE (chord at the bottom -> planform taper)
+    max_thickness: 0.7,  // COARSE (foil max thickness)
+    foil: true,          // rounded LE, tapered TE cross-section
+    stock_d: 0.6,        // COARSE (rudder stock diameter)
+    stock_top_z: 9.0     // COARSE (stock runs up into the hull)
+    // y = +-shaft_y
+  },
+
+  // 2x stern tubes / shaft bossings: a cylinder around each shaft, blended into
+  // the hull by a fairing cone at the forward end.
+  stern_tubes: {
+    count: 2,            // EXACT
+    diameter: 1.3,       // COARSE
+    x_aft: 8.0,          // COARSE (at the propeller hub)
+    x_fwd: 20.0,         // COARSE (hull entry)
+    fairing_cone: true   // faired blend into the hull at x_fwd
+    // y = +-shaft_y, z = shaft_z
+  },
+
+  // Central skeg between the two shaft lines (carries the twin-screw stern form).
+  skeg: {
+    y: 0.0,              // centreline
+    x_aft: 3.0, x_fwd: 22.0,   // COARSE
+    top_z: 5.0, bottom_z: -0.5, // COARSE (reaches just below baseline)
+    thickness: 1.2       // COARSE (Y thickness of the skeg)
+  },
+
+  /* -------------------------------------------------------------------------
+   * Documented but NOT built this pass; positions not resolvable on low-res GA.
+   * ----------------------------------------------------------------------- */
+  open: {
+    azimuth_thrusters: "4x retractable ducted (spec + photos) - wells/positions not located on low-res GA; need layout (fwd/aft, Y) to add",
+    bow_thruster:      "1x transverse tunnel in the bulb (photos) - x~150 COARSE; add with bulb refinement",
+    dims_coarse:       "all dimensions/positions COARSE from low-res GA + photo scaling; refine from a higher-res GA / lines plan / measurement"
+  }
 };
 
 
 /* ===========================================================================
  * Seahorse (IMO 8213744) - DP Fall Pipe Vessel.
- * Stage 2 + 3 topside: superstructure, working-deck structures, thrusters.
+ * Schematic topside data: accommodation, masts, FP tower, holds, excavators,
+ * aft structures, moonpool + fall pipe. Numbers carry the ship's real scale.
  *
- * Same frame as HULL: X=0 stern -> +X bow (stem at loa=162); Y=0 CL, +SB;
- * Z=0 baseline, +up. Units: metres. Scale s=0.0183 m/px (anodes plan).
+ * Marine frame (same as HULL): X=0 stern -> +X bow (stem at loa = 162.0 m);
+ * Y=0 centreline, +SB; Z=0 baseline, +up. Units: metres.
+ * Deck z-levels are the canonical DECKS arrangement (data/decks.js).
  *
- * CONFIDENCE per field:
- *   EXACT  - deck Z-levels A/B/C and structure X-positions read off the side
- *            view at the calibrated scale.
- *   COARSE - all sizes/widths/heights marked below; schematic primitives only
- *            ("as feasible"), to be refined from plan views later.
+ * CONFIDENCE per value:
+ *   EXACT  - from ship particulars / anodes plan (calibrated).
+ *   COARSE - proportion read off photographs, scaled to known particulars.
  *
- * Top-level const (visible to later-concatenated scripts; no ES modules).
+ * No fabricated values: every number is EXACT or a COARSE photo-scaled estimate.
+ * Open items are listed in TOPSIDE.open (not guessed into geometry).
+ *
+ * Top-level const (no ES modules; concatenated after hull-geometry.js).
  * ========================================================================= */
 
 const TOPSIDE = {
 
-  // --- Forward accommodation house (stepped block on main deck, bow region) ---
-  house: {
-    x0: 123, x1: 141,           // X extent on main deck (COARSE)
-    deck_z: {
-      a: 12.3, b: 14.8, c: 17.6, // EXACT (anodes plan)
-      nav_bridge: 20.3, top: 22.9 // COARSE (estimated ~2.6 m spacing)
+  particulars: {                 // EXACT (DEEPROCK spec sheet)
+    loa: 162.0, lpp: 153.2, beam_mld: 38.0, depth_mld: 9.0
+  },
+
+  main_deck_z: 9.0,              // EXACT (= DECKS.main; continuous working deck)
+
+  /* -------------------------------------------------------------------------
+   * Accommodation - two blocks, forward. Deck levels from DECKS.
+   * OLD = bridge block, steps main -> B -> C -> bridge -> navigation.
+   * NEW = block aft of the bridge; its roof is at C deck (helideck "Winch only").
+   * ----------------------------------------------------------------------- */
+  accommodation: {
+
+    old: {
+      x0: 130.0, x1: 150.0,                          // COARSE (X extent on main deck)
+      deck_z: { b: 12.3, c: 14.8, bridge: 17.6, navigation: 20.3 }, // EXACT b/c/bridge; navigation COARSE
+      beam_low: 26.0,                                // COARSE (width at B deck, lowest level)
+      beam_top: 16.0,                                // COARSE (steps in toward navigation deck)
+      // Bridge wings at bridge deck, extending outboard to near the hull side.
+      bridge_wings: { z: 17.6, y_out: 18.0, x0: 132.0, x1: 140.0 }  // COARSE
     },
-    beam_a: 28.0,               // COARSE (house width at A-deck)
-    beam_wheelhouse: 15.0,      // COARSE (steps in toward the top)
-    mast_top_z: 29.0            // COARSE (radar/signal mast)
+
+    new: {
+      x0: 114.0, x1: 130.0,                 // COARSE
+      beam: 28.0,                           // COARSE (near full superstructure width)
+      top_z: 14.8,                          // C deck = roof of new accom (helideck "Winch only")
+      helideck: true,                       // helideck marking on the roof
+      funnels: [                            // exhaust uptake casings on this block
+        { x: 127.0, y: -3.0, top_z: 16.5, d: 1.6 },  // COARSE
+        { x: 127.0, y:  3.0, top_z: 16.5, d: 1.6 }   // COARSE
+      ]
+    }
   },
 
-  // --- Stone Dumping Unit / fall-pipe tower (central) ----------------------
-  sdu_tower: {
-    x: 53.0,                    // EXACT-ish (centre)
-    footprint: [8.0, 9.0],     // COARSE [dX, dY]
-    base_z: 9.0,               // sits on main deck
-    top_z: 33.0                // COARSE (top of gantry)
+  /* -------------------------------------------------------------------------
+   * Masts (only two on the ship). Main mast truck = air draft (38.0 m).
+   * ----------------------------------------------------------------------- */
+  masts: {
+    main:       { x: 138.0, base_z: 20.3, top_z: 38.0 },  // EXACT top_z (air draft); COARSE x; on the forward superstructure
+    forecastle: { x: 156.0, base_z: 11.0, top_z: 24.0 }   // COARSE; smaller mast on the forecastle deck (bow)
   },
-  moonpool: { x: 53.0, size: [7.0, 9.0] }, // COARSE opening at CL under the tower
 
-  // --- Excavators feeding the tower hopper (2 off) -------------------------
+  /* -------------------------------------------------------------------------
+   * FP Tower - tall rectangular box, near full beam, central-aft, stands ON
+   * the main deck (holds/tower are not inside the hull). Fall pipe sections are
+   * stored inside the tower (the box).
+   * ----------------------------------------------------------------------- */
+  fp_tower: {
+    x0: 52.0, x1: 68.0,           // COARSE (X extent)
+    y_half: 16.0,                 // COARSE (half-width; spans ~32 m of 38 m beam)
+    base_z: 9.0,                  // sits on main deck
+    top_z: 30.0                   // COARSE (top of the box; below the 38 m main mast)
+  },
+
+  /* -------------------------------------------------------------------------
+   * Moonpool + fall pipe - confirmed through-hull (drawings + fire plan).
+   * ----------------------------------------------------------------------- */
+  moonpool:  { x: 60.0, y: 0.0, size: [6.0, 6.0], deck_z: 9.0 },          // COARSE (CL well under tower)
+  fall_pipe: { x: 60.0, y: 0.0, diameter: 2.0, top_z: 9.0, bottom_z: -2.0 }, // COARSE (through moonpool, below keel)
+
+  /* -------------------------------------------------------------------------
+   * Cargo holds 1..4 (forward -> aft) - sit ON the main deck (coaming boxes),
+   * not inside the hull. Defined by X span; common half-width and coaming top.
+   * ----------------------------------------------------------------------- */
+  holds: [
+    { id: 1, x0: 88.0, x1: 110.0 },  // COARSE (forward, aft of accommodation)
+    { id: 2, x0: 68.0, x1: 88.0  },  // COARSE (between excavator 1 and tower)
+    { id: 3, x0: 32.0, x1: 52.0  },  // COARSE (between tower and excavator 2)
+    { id: 4, x0: 12.0, x1: 32.0  }   // COARSE (aft)
+  ],
+  hold_y_half: 17.0,            // COARSE (hold half-width inside the side decks)
+  hold_coaming_z: 11.0,         // COARSE (top of hold coaming above main deck)
+
+  /* -------------------------------------------------------------------------
+   * Excavators (2) - on the centreline, on pedestals, between the holds.
+   * ----------------------------------------------------------------------- */
   excavators: [
-    { x: 34.0, pedestal_z: 9.0, pivot_z: 11.5, reach_top_z: 30.0 }, // aft  (EXACT x, COARSE z)
-    { x: 72.0, pedestal_z: 9.0, pivot_z: 11.5, reach_top_z: 30.0 }  // fwd
+    { id: 1, x: 88.0, y: 0.0, pedestal_z: 9.0, pedestal_h: 3.0, pivot_z: 12.0, reach_top_z: 25.0 }, // COARSE (fwd, holds 1/2)
+    { id: 2, x: 32.0, y: 0.0, pedestal_z: 9.0, pedestal_h: 3.0, pivot_z: 12.0, reach_top_z: 25.0 }  // COARSE (aft, holds 3/4)
   ],
 
-  // --- Longitudinal rock hoppers / storage sponsons (PS & SB) --------------
-  hoppers: { x0: 10.0, x1: 115.0, top_z: 11.5, y_inner: 13.0, y_outer: 19.0 }, // COARSE
+  /* -------------------------------------------------------------------------
+   * Aft structures (stern working area).
+   * ----------------------------------------------------------------------- */
+  aft: {
+    pipe_cases: [
+      { x: 8.0, y: -15.0, base_z: 9.0, size: [4.0, 8.0, 3.0] },  // COARSE (PS exhaust casing)
+      { x: 8.0, y:  15.0, base_z: 9.0, size: [4.0, 8.0, 3.0] }   // COARSE (SB exhaust casing)
+    ],
+    heila_crane: {
+      x: 8.0, y: 0.0,             // COARSE (pedestal on CL)
+      pedestal_z: 9.0, pedestal_h: 5.0,
+      boom_reach_z: 22.0          // COARSE
+    }
+  },
 
-  // --- Propulsion & DP thrusters ------------------------------------------
-  // Particulars: 2x CPP main propellers; 4x 1000 kW azimuth; 1x 600 kW bow.
-  propulsion: {
-    main_props: [                                 // stern CPP (from stern view)
-      { x: 6.0, y: -5.0, z: 0.5, diameter: 4.2 }, // EXACT-ish
-      { x: 6.0, y:  5.0, z: 0.5, diameter: 4.2 }
-    ],
-    azimuth: [                                    // 4x 1000 kW (COARSE - refine from thruster rooms)
-      { x: 18.0,  y: -13.0, z: -1.0 }, { x: 18.0,  y: 13.0, z: -1.0 },
-      { x: 140.0, y: -13.0, z: -1.0 }, { x: 140.0, y: 13.0, z: -1.0 }
-    ],
-    bow_thruster: { x: 150.0, y: 0.0, z: 2.5, diameter: 2.0 } // 600 kW tunnel (COARSE)
+  /* -------------------------------------------------------------------------
+   * Open items - NOT guessed into geometry; refine when measured.
+   * ----------------------------------------------------------------------- */
+  open: {
+    fp_tower_x:      "COARSE - exact tower X (central-aft) to measure",
+    heila_x:         "COARSE - exact Heila X along the stern to confirm",
+    moonpool_size:   "COARSE - moonpool opening size to confirm from plan/fire plan",
+    main_mast_x:     "COARSE - main mast X on the superstructure to confirm (top_z 38.0 EXACT)",
+    rsdu:            "deferred - not part of this pass"
   }
 };
 
@@ -1296,8 +1524,7 @@ function setupScene() {
 
 "use strict";
 
-const HULL_STATION_STEP = 1.0; // metres between loft stations
-const STEM_HALF_BEAM_EPS = 0.05; // metres: section collapses to centreline stem
+const HULL_STATION_STEP = 0.5; // metres between loft stations (finer for rounded sections)
 
 let hullMesh;
 let bulbMesh;
@@ -1365,71 +1592,136 @@ function buildStations() {
 }
 
 /**
- * Four corners of a transverse section (port bottom, stbd bottom, stbd deck, port deck).
- * Collapses to the centreline stem when half-beam is near zero.
- * @param {{ x: number, hb: number, keelZ: number, deckZ: number }} st
- * @returns {THREE.Vector3[]}
+ * Starboard-half profile with a fixed point count for every station.
+ * @param {number} hb
+ * @param {number} keelZ
+ * @param {number} deckZ
+ * @returns {number[][]}
  */
-function stationVerts(st) {
-  const { x, hb, keelZ, deckZ } = st;
-  if (hb <= STEM_HALF_BEAM_EPS) {
-    const keel = new THREE.Vector3(x, 0, keelZ);
-    const deck = new THREE.Vector3(x, 0, deckZ);
-    return [keel, keel, deck, deck];
+function buildStbdHalfProfile(hb, keelZ, deckZ) {
+  const { bilge_radius: R, deck_edge_radius: Rd, arc_segments: nArc } = HULL.section;
+  const pts = [];
+
+  pts.push([0, keelZ]);
+  pts.push([hb > R ? hb - R : 0, keelZ]);
+
+  let cx;
+  let cz;
+  let radius;
+  if (hb > R) {
+    cx = hb - R;
+    cz = keelZ + R;
+    radius = R;
+  } else {
+    cx = 0;
+    cz = keelZ + hb;
+    radius = hb;
   }
-  return [
-    new THREE.Vector3(x, -hb, keelZ),
-    new THREE.Vector3(x, hb, keelZ),
-    new THREE.Vector3(x, hb, deckZ),
-    new THREE.Vector3(x, -hb, deckZ)
-  ];
+  for (let i = 0; i <= nArc; i++) {
+    const t = i / nArc;
+    const ang = -Math.PI / 2 + t * (Math.PI / 2);
+    pts.push([cx + radius * Math.cos(ang), cz + radius * Math.sin(ang)]);
+  }
+
+  pts.push([hb, deckZ - Rd]);
+
+  for (let i = 0; i <= nArc; i++) {
+    const t = i / nArc;
+    const ang = t * (Math.PI / 2);
+    pts.push([hb - Rd + Rd * Math.cos(ang), deckZ - Rd + Rd * Math.sin(ang)]);
+  }
+
+  pts.push([0, deckZ]);
+  return pts;
 }
 
 /**
- * Loft a closed hull shell between transverse sections.
+ * Closed (Y,Z) section loop mirrored to port; converted to world X station.
+ * @param {{ x: number, hb: number, keelZ: number, deckZ: number }} st
+ * @returns {THREE.Vector3[]}
+ */
+function buildSectionProfile(st) {
+  const stbd = buildStbdHalfProfile(st.hb, st.keelZ, st.deckZ);
+  const loop = stbd.slice();
+  for (let i = stbd.length - 2; i >= 1; i--) {
+    loop.push([-stbd[i][0], stbd[i][1]]);
+  }
+  return loop.map(([y, z]) => new THREE.Vector3(st.x, y, z));
+}
+
+/**
+ * Fan-triangulate a cap polygon; outward normal along +X when isBow, else -X.
+ * @param {number[]} indices
+ * @param {number} base
+ * @param {THREE.Vector3[]} ring
+ * @param {boolean} isBow
+ */
+function triangulateCap(indices, base, ring, isBow) {
+  const n = ring.length;
+  if (n < 3) return;
+  const center = new THREE.Vector3();
+  ring.forEach((v) => center.add(v));
+  center.divideScalar(n);
+  const ci = base + n;
+  for (let j = 0; j < n; j++) {
+    const j1 = (j + 1) % n;
+    if (isBow) {
+      indices.push(ci, base + j, base + j1);
+    } else {
+      indices.push(ci, base + j1, base + j);
+    }
+  }
+}
+
+/**
+ * Loft a closed hull shell between rounded transverse sections.
  * @param {{ x: number, hb: number, keelZ: number, deckZ: number }[]} stations
  * @returns {THREE.BufferGeometry}
  */
 function buildLoftHullGeometry(stations) {
+  const profiles = stations.map((st) => buildSectionProfile(st));
+  const nSt = profiles.length;
+  const nPts = profiles[0].length;
+  for (let i = 1; i < nSt; i++) {
+    if (profiles[i].length !== nPts) {
+      throw new Error(`Section vertex count mismatch at station ${i}`);
+    }
+  }
+
   const positions = [];
   const indices = [];
-  const vertsPerStation = 4;
 
-  for (let i = 0; i < stations.length; i++) {
-    stationVerts(stations[i]).forEach((v) => {
-      positions.push(v.x, v.y, v.z);
-    });
+  for (let i = 0; i < nSt; i++) {
+    profiles[i].forEach((v) => positions.push(v.x, v.y, v.z));
   }
 
-  function vi(station, corner) {
-    return station * vertsPerStation + corner;
+  for (let i = 0; i < nSt - 1; i++) {
+    const row0 = i * nPts;
+    const row1 = (i + 1) * nPts;
+    for (let j = 0; j < nPts; j++) {
+      const j1 = (j + 1) % nPts;
+      const a = row0 + j;
+      const b = row0 + j1;
+      const c = row1 + j1;
+      const d = row1 + j;
+      indices.push(a, b, c);
+      indices.push(a, c, d);
+    }
   }
 
-  for (let i = 0; i < stations.length - 1; i++) {
-    const i0 = i;
-    const i1 = i + 1;
-    // Bottom (keel surface)
-    indices.push(vi(i0, 0), vi(i1, 1), vi(i1, 0));
-    indices.push(vi(i0, 0), vi(i0, 1), vi(i1, 1));
-    // Deck (flat top)
-    indices.push(vi(i0, 3), vi(i0, 2), vi(i1, 2));
-    indices.push(vi(i0, 3), vi(i1, 2), vi(i1, 3));
-    // Port side
-    indices.push(vi(i0, 0), vi(i0, 3), vi(i1, 3));
-    indices.push(vi(i0, 0), vi(i1, 3), vi(i1, 0));
-    // Starboard side
-    indices.push(vi(i0, 1), vi(i1, 1), vi(i1, 2));
-    indices.push(vi(i0, 1), vi(i1, 2), vi(i0, 2));
-  }
+  const sternBase = 0;
+  const bowBase = (nSt - 1) * nPts;
+  const sternCenter = profiles[0].reduce(
+    (acc, v) => acc.add(v.clone()), new THREE.Vector3()
+  ).divideScalar(nPts);
+  const bowCenter = profiles[nSt - 1].reduce(
+    (acc, v) => acc.add(v.clone()), new THREE.Vector3()
+  ).divideScalar(nPts);
+  positions.push(sternCenter.x, sternCenter.y, sternCenter.z);
+  positions.push(bowCenter.x, bowCenter.y, bowCenter.z);
 
-  // Stern cap (x = 0)
-  indices.push(vi(0, 0), vi(0, 3), vi(0, 2));
-  indices.push(vi(0, 0), vi(0, 2), vi(0, 1));
-
-  // Bow cap (x = loa)
-  const last = stations.length - 1;
-  indices.push(vi(last, 0), vi(last, 1), vi(last, 2));
-  indices.push(vi(last, 0), vi(last, 2), vi(last, 3));
+  triangulateCap(indices, sternBase, profiles[0], false);
+  triangulateCap(indices, bowBase, profiles[nSt - 1], true);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -1457,7 +1749,7 @@ function buildBulbMesh() {
 }
 
 /**
- * Snap targets: section corners plus overall L/B/D extremes from HULL data.
+ * Snap targets from section profiles and documented L/B/D extremes.
  * @param {{ x: number, hb: number, keelZ: number, deckZ: number }[]} stations
  * @returns {THREE.Vector3[]}
  */
@@ -1473,7 +1765,7 @@ function buildHullSnapPoints(stations) {
   }
 
   for (const st of stations) {
-    stationVerts(st).forEach(add);
+    buildSectionProfile(st).forEach(add);
   }
 
   const loa = HULL.principal.loa;
@@ -1482,17 +1774,27 @@ function buildHullSnapPoints(stations) {
     (best, st) => (st.hb > best.hb ? st : best),
     stations[0]
   );
+  const { bilge_radius: R, deck_edge_radius: Rd } = HULL.section;
+  const sideY = maxHb;
+  const bottomZ = 0;
+  const deckZ = HULL.decks.upper_deck;
 
   add(new THREE.Vector3(0, 0, interp1D(HULL.keel, 0)));
   add(new THREE.Vector3(loa, 0, interp1D(HULL.keel, loa)));
-  add(new THREE.Vector3(0, 0, HULL.decks.upper_deck));
-  add(new THREE.Vector3(loa, 0, HULL.decks.upper_deck));
-  add(new THREE.Vector3(midSt.x, -maxHb, 0));
-  add(new THREE.Vector3(midSt.x, maxHb, 0));
-  add(new THREE.Vector3(midSt.x, -maxHb, HULL.decks.upper_deck));
-  add(new THREE.Vector3(midSt.x, maxHb, HULL.decks.upper_deck));
-  add(new THREE.Vector3(midSt.x, 0, 0));
-  add(new THREE.Vector3(midSt.x, 0, HULL.decks.upper_deck));
+  add(new THREE.Vector3(0, 0, deckZ));
+  add(new THREE.Vector3(loa, 0, deckZ));
+  add(new THREE.Vector3(midSt.x, -sideY, bottomZ));
+  add(new THREE.Vector3(midSt.x, sideY, bottomZ));
+  add(new THREE.Vector3(midSt.x, -sideY, deckZ));
+  add(new THREE.Vector3(midSt.x, sideY, deckZ));
+  add(new THREE.Vector3(midSt.x, -(sideY - R), bottomZ));
+  add(new THREE.Vector3(midSt.x, sideY - R, bottomZ));
+  add(new THREE.Vector3(midSt.x, -sideY, deckZ - Rd));
+  add(new THREE.Vector3(midSt.x, sideY, deckZ - Rd));
+  add(new THREE.Vector3(midSt.x, 0, bottomZ));
+  add(new THREE.Vector3(midSt.x, 0, deckZ));
+  add(new THREE.Vector3(0, 0, bottomZ));
+  add(new THREE.Vector3(loa, 0, bottomZ));
 
   return points;
 }
@@ -1561,33 +1863,81 @@ function buildWaterline() {
   scene.add(waterlineGroup);
 }
 
-// --- Deck reference planes (second deck + upper/main deck) -----------------
+// --- Deck reference planes from DECKS ---------------------------------------
 function buildDeckPlanes() {
   deckPlanesGroup = new THREE.Group();
-  addDeckReferencePlane(HULL.decks.second_deck, 0x5c7cfa, "secondDeck");
-  addDeckReferencePlane(HULL.decks.upper_deck, 0xe0fbfc, "upperDeck");
+  const loa = HULL.principal.loa;
+  const hullHalfB = hullMaxHalfBeam();
+  const acc = TOPSIDE.accommodation.old;
+
+  addDeckPlaneRect(
+    DECKS.lower_floor, 0, loa, hullHalfB, 0x3d5a6a, "lower_floor"
+  );
+  addDeckPlaneRect(
+    DECKS.second_deck, 0, loa, hullHalfB, 0x4a6fa5, "second_deck"
+  );
+  addDeckPlaneRect(DECKS.main, 0, loa, hullHalfB, 0xe0fbfc, "main");
+
+  const accDeckLevels = [
+    { z: DECKS.b, color: 0x5c7cfa, name: "b" },
+    { z: DECKS.c, color: 0x6b8e7f, name: "c" },
+    { z: DECKS.bridge, color: 0x8b9a6b, name: "bridge" },
+    { z: DECKS.navigation, color: 0xa8b88a, name: "navigation" }
+  ];
+  for (const lvl of accDeckLevels) {
+    const halfB = accHalfBeamAt(lvl.z, acc);
+    addDeckPlaneRect(lvl.z, acc.x0, acc.x1, halfB, lvl.color, lvl.name);
+  }
+
   scene.add(deckPlanesGroup);
 }
 
 /**
- * Semi-transparent reference plane at a deck Z level.
+ * Interpolate accommodation half-beam between main and navigation decks.
  * @param {number} z
+ * @param {{ beam_low: number, beam_top: number }} acc
+ * @returns {number}
+ */
+function accHalfBeamAt(z, acc) {
+  const zBot = DECKS.main;
+  const zTop = DECKS.navigation;
+  const t = (z - zBot) / (zTop - zBot);
+  return (acc.beam_low / 2) + t * ((acc.beam_top / 2) - (acc.beam_low / 2));
+}
+
+/**
+ * Semi-transparent deck plane with rectangular outline.
+ * @param {number} z
+ * @param {number} x0
+ * @param {number} x1
+ * @param {number} halfBeam
  * @param {number} color
  * @param {string} name
  */
-function addDeckReferencePlane(z, color, name) {
-  const loa = HULL.principal.loa;
-  const beam = HULL.principal.beam;
-  const m = PLANE_MARGIN;
-  const geo = new THREE.PlaneGeometry(loa + 2 * m, beam + 2 * m);
+function addDeckPlaneRect(z, x0, x1, halfBeam, color, name) {
+  const w = x1 - x0;
+  const h = halfBeam * 2;
+  if (w <= 0 || h <= 0) return;
+
   const mat = new THREE.MeshBasicMaterial({
     color, transparent: true, opacity: 0.12, side: THREE.DoubleSide
   });
-  const plane = new THREE.Mesh(geo, mat);
-  plane.position.set(loa / 2, 0, z);
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  plane.position.set((x0 + x1) / 2, 0, z);
   plane.name = name;
   deckPlanesGroup.add(plane);
-  addRectOutline(z, color, null, deckPlanesGroup);
+
+  const pts = [
+    new THREE.Vector3(x0, -halfBeam, z),
+    new THREE.Vector3(x1, -halfBeam, z),
+    new THREE.Vector3(x1, halfBeam, z),
+    new THREE.Vector3(x0, halfBeam, z),
+    new THREE.Vector3(x0, -halfBeam, z)
+  ];
+  deckPlanesGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color })
+  ));
 }
 
 // Rectangle outline at a given Z, spanning the hull footprint
@@ -1729,6 +2079,466 @@ function addLabel(text, pos, color, parent) {
 
 "use strict";
 
+let dimensionsGroup;
+
+const DIM_ANNOT_COLOR = 0x6b7a8d;
+
+/**
+ * Tick half-length derived from DIMENSIONS air-draft scale.
+ * @returns {number}
+ */
+function dimensionTickHalf() {
+  return DIMENSIONS.top_z / DIMENSIONS.air_draft.value;
+}
+
+/**
+ * Dimension line with end ticks perpendicular to the measured axis.
+ * @param {THREE.Group} group
+ * @param {THREE.Vector3} a
+ * @param {THREE.Vector3} b
+ * @param {THREE.Vector3} tickDir - unit direction for tick marks at each end
+ * @param {number} tickHalf
+ * @param {THREE.Material} mat
+ */
+function addDimensionSegment(group, a, b, tickDir, tickHalf, mat) {
+  group.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([a, b]),
+    mat
+  ));
+  const td = tickDir.clone().multiplyScalar(tickHalf);
+  for (const end of [a, b]) {
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        end.clone().sub(td),
+        end.clone().add(td)
+      ]),
+      mat
+    ));
+  }
+}
+
+/**
+ * Beam dimension across Y at a fixed X station.
+ * @param {THREE.Group} group
+ */
+function buildBeamDimension(group) {
+  const beam = DIMENSIONS.annotate.beam;
+  const halfB = DIMENSIONS.beam / 2;
+  const tick = dimensionTickHalf();
+  const mat = new THREE.LineBasicMaterial({ color: DIM_ANNOT_COLOR });
+  const tickDir = new THREE.Vector3(0, 0, 1);
+
+  addDimensionSegment(
+    group,
+    new THREE.Vector3(beam.at_x, -halfB, beam.z),
+    new THREE.Vector3(beam.at_x, halfB, beam.z),
+    tickDir,
+    tick,
+    mat
+  );
+  addLabel(
+    beam.label,
+    new THREE.Vector3(beam.at_x, 0, beam.z + tick * 3),
+    DIM_ANNOT_COLOR,
+    group
+  );
+}
+
+/**
+ * Air-draft height dimension along Z at the starboard side.
+ * @param {THREE.Group} group
+ */
+function buildHeightDimension(group) {
+  const height = DIMENSIONS.annotate.height;
+  const beam = DIMENSIONS.annotate.beam;
+  const y = DIMENSIONS.beam / 2;
+  const tick = dimensionTickHalf();
+  const mat = new THREE.LineBasicMaterial({ color: DIM_ANNOT_COLOR });
+  const tickDir = new THREE.Vector3(0, 1, 0);
+
+  addDimensionSegment(
+    group,
+    new THREE.Vector3(beam.at_x, y, height.from_z),
+    new THREE.Vector3(beam.at_x, y, height.to_z),
+    tickDir,
+    tick,
+    mat
+  );
+  addLabel(
+    height.label,
+    new THREE.Vector3(beam.at_x, y + tick * 4, (height.from_z + height.to_z) / 2),
+    DIM_ANNOT_COLOR,
+    group
+  );
+}
+
+/**
+ * Beam and air-draft height — grouped with grid / X annotations.
+ */
+function buildDimensionAnnotations() {
+  dimensionsGroup = new THREE.Group();
+  dimensionsGroup.name = "dimensions";
+  buildBeamDimension(dimensionsGroup);
+  buildHeightDimension(dimensionsGroup);
+  gridGroup.add(dimensionsGroup);
+}
+
+
+"use strict";
+
+const PROPULSION_FACE_MAT = {
+  color: 0x4a5c6a, metalness: 0.35, roughness: 0.7,
+  transparent: true, opacity: 0.85, side: THREE.DoubleSide
+};
+
+const BLADE_RADIAL_STEPS = 10;
+const BLADE_CHORD_STEPS = 8;
+const RUDDER_Z_STEPS = 12;
+const RUDDER_FOIL_STEPS = 10;
+
+/**
+ * Y positions mirrored at +-shaft_y for paired underwater units.
+ * @param {number} count
+ * @param {number} shaftY
+ * @returns {number[]}
+ */
+function mirroredShaftY(count, shaftY) {
+  const positions = [];
+  for (let i = 0; i < count; i++) {
+    const sign = i % 2 === 0 ? -1 : 1;
+    positions.push(sign * shaftY);
+  }
+  return positions;
+}
+
+/**
+ * @param {number} a
+ * @param {number} b
+ * @param {number} t
+ * @returns {number}
+ */
+function lerp(a, b, t) {
+  return a + t * (b - a);
+}
+
+/**
+ * @param {number} deg
+ * @returns {number}
+ */
+function degToRad(deg) {
+  return (deg * Math.PI) / 180;
+}
+
+function propulsionMaterial() {
+  return new THREE.MeshStandardMaterial(PROPULSION_FACE_MAT);
+}
+
+/**
+ * Normalised symmetric foil thickness (0 at LE/TE, max near quarter-chord).
+ * @param {number} c - chord fraction 0..1
+ * @returns {number}
+ */
+function foilThicknessNorm(c) {
+  return 0.2969 * Math.sqrt(c)
+    - 0.1260 * c
+    - 0.3516 * c * c
+    + 0.2843 * c * c * c
+    - 0.1015 * c * c * c * c;
+}
+
+/**
+ * Cylinder with its axis along +X.
+ * @param {THREE.Group} group
+ * @param {number} x0
+ * @param {number} x1
+ * @param {number} y
+ * @param {number} z
+ * @param {number} diameter
+ * @param {THREE.Material} mat
+ */
+function addCylinderAlongX(group, x0, x1, y, z, diameter, mat) {
+  const len = x1 - x0;
+  if (len <= 0) return;
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(diameter / 2, diameter / 2, len, 16),
+    mat
+  );
+  mesh.rotation.z = Math.PI / 2;
+  mesh.position.set((x0 + x1) / 2, y, z);
+  group.add(mesh);
+}
+
+/**
+ * Cylinder with its axis along +Z.
+ * @param {THREE.Group} group
+ * @param {number} x
+ * @param {number} y
+ * @param {number} z0
+ * @param {number} z1
+ * @param {number} diameter
+ * @param {THREE.Material} mat
+ */
+function addCylinderAlongZ(group, x, y, z0, z1, diameter, mat) {
+  const len = z1 - z0;
+  if (len <= 0) return;
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(diameter / 2, diameter / 2, len, 16),
+    mat
+  );
+  mesh.position.set(x, y, (z0 + z1) / 2);
+  group.add(mesh);
+}
+
+/**
+ * Triangulate a regular grid of vertices (rows x cols).
+ * @param {number} rows
+ * @param {number} cols
+ * @returns {number[]}
+ */
+function gridIndices(rows, cols) {
+  const idx = [];
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c;
+      const b = a + 1;
+      const d = a + cols;
+      const e = d + 1;
+      idx.push(a, d, b, b, d, e);
+    }
+  }
+  return idx;
+}
+
+/**
+ * CPP boss cylinder plus rounded aft cap.
+ * @param {THREE.Group} group
+ * @param {number} x
+ * @param {number} y
+ * @param {number} z
+ * @param {object} prop
+ * @param {THREE.Material} mat
+ */
+function buildPropellerBoss(group, x, y, z, prop, mat) {
+  const hubR = prop.hub_d / 2;
+  const hubX0 = x - prop.hub_len / 2;
+  const hubX1 = x + prop.hub_len / 2;
+  addCylinderAlongX(group, hubX0, hubX1, y, z, prop.hub_d, mat);
+
+  const cap = new THREE.Mesh(
+    new THREE.SphereGeometry(hubR, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+    mat
+  );
+  cap.rotation.z = Math.PI / 2;
+  cap.rotation.y = Math.PI;
+  cap.position.set(hubX0, y, z);
+  cap.scale.set(prop.hub_cap_len / hubR, 1, 1);
+  group.add(cap);
+}
+
+/**
+ * Single curved, skewed, raked, twisted propeller blade (local +Y radial).
+ * @param {object} prop
+ * @returns {THREE.BufferGeometry}
+ */
+function buildBladeGeometry(prop) {
+  const hubR = prop.hub_d / 2;
+  const tipR = prop.diameter / 2;
+  const span = tipR - hubR;
+  if (span <= 0) return new THREE.BufferGeometry();
+
+  const skewTan = Math.tan(degToRad(prop.skew_deg));
+  const rakeTan = Math.tan(degToRad(prop.rake_deg));
+  const pitch = prop.pitch_ratio * prop.diameter;
+  const thickScale = prop.hub_d / prop.diameter;
+
+  const rows = BLADE_RADIAL_STEPS + 1;
+  const cols = (BLADE_CHORD_STEPS + 1) * 2;
+  const positions = new Float32Array(rows * cols * 3);
+
+  let vi = 0;
+  for (let ri = 0; ri <= BLADE_RADIAL_STEPS; ri++) {
+    const t = ri / BLADE_RADIAL_STEPS;
+    const r = hubR + t * span;
+    const chord = lerp(prop.root_chord, prop.tip_chord, t);
+    const twist = Math.atan2(pitch, 2 * Math.PI * r);
+    const skew = r * skewTan;
+    const rake = r * rakeTan;
+    const maxThick = chord * thickScale;
+
+    for (let ci = 0; ci <= BLADE_CHORD_STEPS; ci++) {
+      const c = ci / BLADE_CHORD_STEPS;
+      const yt = maxThick * foilThicknessNorm(c);
+      const chordPos = (c - 0.5) * chord;
+
+      for (const sign of [-1, 1]) {
+        const localY = r + sign * yt * Math.cos(twist);
+        const localZ = chordPos * Math.cos(twist) + skew + sign * yt * Math.sin(twist);
+        const localX = rake + chordPos * Math.sin(twist) * 0.5;
+        positions[vi++] = localX;
+        positions[vi++] = localY;
+        positions[vi++] = localZ;
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(gridIndices(rows, cols));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * CPP propeller with boss, cap and lofted blades on one shaft line.
+ * @param {THREE.Group} group
+ * @param {number} y
+ * @param {THREE.Material} mat
+ */
+function buildPropellerAt(group, y, mat) {
+  const prop = PROPULSION.propellers;
+  const z = PROPULSION.shaft_z;
+  const propGroup = new THREE.Group();
+  propGroup.position.set(prop.x, y, z);
+
+  buildPropellerBoss(propGroup, 0, 0, 0, prop, mat);
+
+  const bladeGeo = buildBladeGeometry(prop);
+  for (let i = 0; i < prop.blades; i++) {
+    const blade = new THREE.Mesh(bladeGeo, mat);
+    blade.rotation.x = (i / prop.blades) * Math.PI * 2;
+    propGroup.add(blade);
+  }
+
+  group.add(propGroup);
+}
+
+/**
+ * Foil-section spade rudder lofted from root to tip chord.
+ * @param {object} rud
+ * @param {number} y
+ * @returns {THREE.BufferGeometry}
+ */
+function buildRudderFoilGeometry(rud, y) {
+  const height = rud.top_z - rud.bottom_z;
+  if (height <= 0) return new THREE.BufferGeometry();
+
+  const rows = RUDDER_Z_STEPS + 1;
+  const cols = (RUDDER_FOIL_STEPS + 1) * 2;
+  const positions = new Float32Array(rows * cols * 3);
+
+  let vi = 0;
+  for (let zi = 0; zi <= RUDDER_Z_STEPS; zi++) {
+    const tz = zi / RUDDER_Z_STEPS;
+    const z = rud.bottom_z + tz * height;
+    const chord = lerp(rud.tip_chord, rud.root_chord, tz);
+    const xLe = rud.x;
+
+    for (let fi = 0; fi <= RUDDER_FOIL_STEPS; fi++) {
+      const fc = fi / RUDDER_FOIL_STEPS;
+      const x = xLe + fc * chord;
+      const yt = rud.max_thickness * foilThicknessNorm(fc);
+
+      for (const sign of [-1, 1]) {
+        positions[vi++] = x;
+        positions[vi++] = y + sign * yt;
+        positions[vi++] = z;
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(gridIndices(rows, cols));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Spade rudder with foil loft and stock cylinder.
+ * @param {THREE.Group} group
+ * @param {number} y
+ * @param {THREE.Material} mat
+ */
+function buildRudderAt(group, y, mat) {
+  const rud = PROPULSION.rudders;
+  group.add(new THREE.Mesh(buildRudderFoilGeometry(rud, y), mat));
+
+  const stockX = rud.x + rud.root_chord / 4;
+  addCylinderAlongZ(group, stockX, y, rud.top_z, rud.stock_top_z, rud.stock_d, mat);
+}
+
+/**
+ * Stern tube cylinder with forward fairing cone.
+ * @param {THREE.Group} group
+ * @param {number} y
+ * @param {THREE.Material} mat
+ */
+function buildSternTubeAt(group, y, mat) {
+  const tube = PROPULSION.stern_tubes;
+  const z = PROPULSION.shaft_z;
+  const radius = tube.diameter / 2;
+
+  addCylinderAlongX(group, tube.x_aft, tube.x_fwd, y, z, tube.diameter, mat);
+
+  if (tube.fairing_cone) {
+    const fairingLen = tube.diameter;
+    const cone = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 2, radius, fairingLen, 16),
+      mat
+    );
+    cone.rotation.z = Math.PI / 2;
+    cone.position.set(tube.x_fwd + fairingLen / 2, y, z);
+    group.add(cone);
+  }
+}
+
+/**
+ * Centreline skeg fin between the shaft lines.
+ * @param {THREE.Group} group
+ * @param {THREE.Material} mat
+ */
+function buildSkeg(group, mat) {
+  const skeg = PROPULSION.skeg;
+  const hy = skeg.thickness / 2;
+  const w = skeg.x_fwd - skeg.x_aft;
+  const h = skeg.top_z - skeg.bottom_z;
+  if (w <= 0 || h <= 0) return;
+
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, skeg.thickness, h),
+    mat
+  );
+  mesh.position.set(
+    (skeg.x_aft + skeg.x_fwd) / 2,
+    skeg.y,
+    (skeg.bottom_z + skeg.top_z) / 2
+  );
+  group.add(mesh);
+}
+
+/**
+ * Build underwater stern propulsion into the propulsion group.
+ * @param {THREE.Group} group
+ */
+function buildPropulsion(group) {
+  const mat = propulsionMaterial();
+  const shaftY = PROPULSION.shaft_y;
+
+  for (const y of mirroredShaftY(PROPULSION.propellers.count, shaftY)) {
+    buildPropellerAt(group, y, mat);
+  }
+  for (const y of mirroredShaftY(PROPULSION.rudders.count, shaftY)) {
+    buildRudderAt(group, y, mat);
+  }
+  for (const y of mirroredShaftY(PROPULSION.stern_tubes.count, shaftY)) {
+    buildSternTubeAt(group, y, mat);
+  }
+  buildSkeg(group, mat);
+}
+
+
+"use strict";
+
 let topsideGroup;
 let structuresGroup;
 let propulsionGroup;
@@ -1737,11 +2547,13 @@ const TOPSIDE_FACE_MAT = {
   color: 0x8b9a6b, metalness: 0.15, roughness: 0.8,
   transparent: true, opacity: 0.78, side: THREE.DoubleSide
 };
-const TOPSIDE_EDGE_MAT = { color: 0xa8b88a };
-const PROPULSION_MAT = {
-  color: 0x6c757d, metalness: 0.35, roughness: 0.65, side: THREE.DoubleSide
-};
+const HELIDECK_MAT = { color: 0xe0fbfc };
+const HOLD_COAMING_MAT = { color: 0x6b8e7f };
 const MOONPOOL_MAT = { color: 0x2a9d8f };
+const FALL_PIPE_MAT = {
+  color: 0x4a6fa5, metalness: 0.1, roughness: 0.85,
+  transparent: true, opacity: 0.75, side: THREE.DoubleSide
+};
 
 /**
  * Place an axis-aligned box by world min/max corners.
@@ -1770,137 +2582,257 @@ function topsideMaterial() {
   return new THREE.MeshStandardMaterial(TOPSIDE_FACE_MAT);
 }
 
-function propulsionMaterial() {
-  return new THREE.MeshStandardMaterial(PROPULSION_MAT);
-}
-
-function addEdges(group, mesh) {
-  if (!mesh) return;
-  group.add(new THREE.LineSegments(
-    new THREE.EdgesGeometry(mesh.geometry),
-    new THREE.LineBasicMaterial(TOPSIDE_EDGE_MAT)
-  ));
-}
-
 /**
- * Interpolate house half-beam between main deck and wheelhouse top.
+ * Interpolate accommodation half-beam between deck levels.
  * @param {number} zMid
  * @param {number} zBot
  * @param {number} zTop
- * @param {number} beamA
+ * @param {number} beamLow
  * @param {number} beamTop
  * @returns {number}
  */
-function houseHalfBeamAt(zMid, zBot, zTop, beamA, beamTop) {
+function halfBeamAt(zMid, zBot, zTop, beamLow, beamTop) {
   const t = (zMid - zBot) / (zTop - zBot);
-  return (beamA / 2) + t * ((beamTop / 2) - (beamA / 2));
+  return (beamLow / 2) + t * ((beamTop / 2) - (beamLow / 2));
 }
 
-function buildHouse(group) {
-  const h = TOPSIDE.house;
-  const mainDeck = HULL.decks.upper_deck;
+function buildAccommodationOld(group) {
+  const acc = TOPSIDE.accommodation.old;
   const mat = topsideMaterial();
+  const zBot = DECKS.main;
+  const zTop = DECKS.navigation;
   const levels = [
-    { z0: mainDeck, z1: h.deck_z.a },
-    { z0: h.deck_z.a, z1: h.deck_z.b },
-    { z0: h.deck_z.b, z1: h.deck_z.c },
-    { z0: h.deck_z.c, z1: h.deck_z.nav_bridge },
-    { z0: h.deck_z.nav_bridge, z1: h.deck_z.top }
+    { z0: DECKS.main, z1: DECKS.b },
+    { z0: DECKS.b, z1: DECKS.c },
+    { z0: DECKS.c, z1: DECKS.bridge },
+    { z0: DECKS.bridge, z1: DECKS.navigation }
   ];
 
   for (const lvl of levels) {
     const zMid = (lvl.z0 + lvl.z1) / 2;
-    const halfBeam = houseHalfBeamAt(
-      zMid, mainDeck, h.deck_z.top, h.beam_a, h.beam_wheelhouse
+    const halfBeam = halfBeamAt(zMid, zBot, zTop, acc.beam_low, acc.beam_top);
+    addBox(
+      group, acc.x0, acc.x1, -halfBeam, halfBeam, lvl.z0, lvl.z1, mat
     );
-    addEdges(group, addBox(group, h.x0, h.x1, -halfBeam, halfBeam, lvl.z0, lvl.z1, mat));
   }
-
-  const mastX = (h.x0 + h.x1) / 2;
-  const mastR = 0.4;
-  addEdges(group, addBox(
-    group, mastX - mastR, mastX + mastR, -mastR, mastR,
-    h.deck_z.top, h.mast_top_z, mat
-  ));
 }
 
-function buildSduTower(group) {
-  const sdu = TOPSIDE.sdu_tower;
-  const mp = TOPSIDE.moonpool;
-  const mainDeck = HULL.decks.upper_deck;
-  const [dx, dy] = sdu.footprint;
-  const hx = dx / 2;
-  const hy = dy / 2;
-  const x = sdu.x;
+/**
+ * Bridge wings extending outboard from the accommodation block at bridge deck.
+ * @param {THREE.Group} group
+ */
+function buildBridgeWings(group) {
+  const acc = TOPSIDE.accommodation.old;
+  const wings = acc.bridge_wings;
   const mat = topsideMaterial();
-  const pillarT = 0.35;
+  const zBot = DECKS.main;
+  const zTop = DECKS.navigation;
+  const halfBlock = halfBeamAt(wings.z, zBot, zTop, acc.beam_low, acc.beam_top);
+  const slabZ = wings.z;
+  const slabTop = slabZ + acc.beam_top / 20;
 
-  const corners = [
-    [x - hx, -hy], [x - hx, hy], [x + hx, -hy], [x + hx, hy]
-  ];
-  for (const [cx, cy] of corners) {
-    addEdges(group, addBox(
-      group, cx - pillarT / 2, cx + pillarT / 2,
-      cy - pillarT / 2, cy + pillarT / 2,
-      sdu.base_z, sdu.top_z, mat
-    ));
-  }
-
-  const frameGeo = new THREE.BoxGeometry(dx, dy, sdu.top_z - sdu.base_z);
-  const frame = new THREE.LineSegments(
-    new THREE.EdgesGeometry(frameGeo),
-    new THREE.LineBasicMaterial(TOPSIDE_EDGE_MAT)
+  addBox(
+    group, wings.x0, wings.x1, -wings.y_out, -halfBlock, slabZ, slabTop, mat
   );
-  frame.position.set(x, 0, (sdu.base_z + sdu.top_z) / 2);
-  group.add(frame);
+  addBox(
+    group, wings.x0, wings.x1, halfBlock, wings.y_out, slabZ, slabTop, mat
+  );
 
-  const funnelH = sdu.base_z - mainDeck;
-  const funnel = new THREE.Mesh(
-    new THREE.ConeGeometry(Math.min(dx, dy) * 0.35, funnelH, 8),
+  const railMat = new THREE.LineBasicMaterial(HELIDECK_MAT);
+  for (const y of [-wings.y_out, wings.y_out]) {
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(wings.x0, y, slabTop),
+        new THREE.Vector3(wings.x1, y, slabTop)
+      ]),
+      railMat
+    ));
+    for (const x of [wings.x0, wings.x1]) {
+      group.add(new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(x, y, slabZ),
+          new THREE.Vector3(x, y, slabTop)
+        ]),
+        railMat
+      ));
+    }
+  }
+}
+
+/**
+ * Vertical mast on the centreline from base_z to top_z.
+ * @param {THREE.Group} group
+ * @param {{ x: number, base_z: number, top_z: number }} mast
+ * @param {number} halfFoot - square footprint half-width (metres)
+ * @param {THREE.Material} mat
+ */
+function buildMastAt(group, mast, halfFoot, mat) {
+  addBox(
+    group,
+    mast.x - halfFoot, mast.x + halfFoot,
+    -halfFoot, halfFoot,
+    mast.base_z, mast.top_z,
     mat
   );
-  funnel.rotation.x = Math.PI;
-  funnel.position.set(x, 0, sdu.base_z - funnelH / 2);
-  group.add(funnel);
+}
 
-  const [mx, my] = mp.size;
-  const outlinePts = [
-    new THREE.Vector3(mp.x - mx / 2, -my / 2, mainDeck),
-    new THREE.Vector3(mp.x + mx / 2, -my / 2, mainDeck),
-    new THREE.Vector3(mp.x + mx / 2, my / 2, mainDeck),
-    new THREE.Vector3(mp.x - mx / 2, my / 2, mainDeck),
-    new THREE.Vector3(mp.x - mx / 2, -my / 2, mainDeck)
+/**
+ * Main and forecastle masts from TOPSIDE.masts.
+ * @param {THREE.Group} group
+ */
+function buildMasts(group) {
+  const mat = topsideMaterial();
+  const halfFoot = TOPSIDE.accommodation.old.beam_top / 20;
+  buildMastAt(group, TOPSIDE.masts.main, halfFoot, mat);
+  buildMastAt(group, TOPSIDE.masts.forecastle, halfFoot, mat);
+}
+
+function buildAccommodationNew(group) {
+  const acc = TOPSIDE.accommodation.new;
+  const deckZ = TOPSIDE.main_deck_z;
+  const mat = topsideMaterial();
+  const halfBeam = acc.beam / 2;
+
+  addBox(
+    group, acc.x0, acc.x1, -halfBeam, halfBeam, deckZ, acc.top_z, mat
+  );
+
+  if (acc.helideck) {
+    const padZ = acc.top_z;
+    const outlinePts = [
+      new THREE.Vector3(acc.x0, -halfBeam, padZ),
+      new THREE.Vector3(acc.x1, -halfBeam, padZ),
+      new THREE.Vector3(acc.x1, halfBeam, padZ),
+      new THREE.Vector3(acc.x0, halfBeam, padZ),
+      new THREE.Vector3(acc.x0, -halfBeam, padZ)
+    ];
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(outlinePts),
+      new THREE.LineBasicMaterial(HELIDECK_MAT)
+    ));
+    const cx = (acc.x0 + acc.x1) / 2;
+    const r = Math.min(acc.x1 - acc.x0, acc.beam) / 2;
+    const circlePts = [];
+    for (let i = 0; i <= 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
+      circlePts.push(new THREE.Vector3(
+        cx + r * Math.cos(ang), r * Math.sin(ang), padZ
+      ));
+    }
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(circlePts),
+      new THREE.LineBasicMaterial(HELIDECK_MAT)
+    ));
+    addLabel("Winch only", new THREE.Vector3(cx, 0, padZ + 0.5), 0xe0fbfc, group);
+  }
+
+  for (const funnel of acc.funnels) {
+    const len = funnel.top_z - acc.top_z;
+    if (len <= 0) continue;
+    const cyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(funnel.d / 2, funnel.d / 2, len, 10),
+      mat
+    );
+    cyl.rotation.x = Math.PI / 2;
+    cyl.position.set(funnel.x, funnel.y, acc.top_z + len / 2);
+    group.add(cyl);
+  }
+}
+
+function buildFpTower(group) {
+  const tower = TOPSIDE.fp_tower;
+  const mat = topsideMaterial();
+  addBox(
+    group,
+    tower.x0, tower.x1, -tower.y_half, tower.y_half,
+    tower.base_z, tower.top_z, mat
+  );
+}
+
+/**
+ * Rectangular moonpool opening marker on the main deck.
+ * @param {THREE.Group} group
+ */
+function buildMoonpool(group) {
+  const mp = TOPSIDE.moonpool;
+  const [sx, sy] = mp.size;
+  const hx = sx / 2;
+  const hy = sy / 2;
+  const z = mp.deck_z;
+  const pts = [
+    new THREE.Vector3(mp.x - hx, mp.y - hy, z),
+    new THREE.Vector3(mp.x + hx, mp.y - hy, z),
+    new THREE.Vector3(mp.x + hx, mp.y + hy, z),
+    new THREE.Vector3(mp.x - hx, mp.y + hy, z),
+    new THREE.Vector3(mp.x - hx, mp.y - hy, z)
   ];
   group.add(new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(outlinePts),
+    new THREE.BufferGeometry().setFromPoints(pts),
     new THREE.LineBasicMaterial(MOONPOOL_MAT)
   ));
 }
 
-function buildExcavators(group) {
-  const mat = topsideMaterial();
-  const pedestalR = 1.2;
-  const boomR = 0.45;
-  const sduX = TOPSIDE.sdu_tower.x;
+/**
+ * Vertical fall-pipe cylinder through the moonpool.
+ * @param {THREE.Group} group
+ */
+function buildFallPipe(group) {
+  const pipe = TOPSIDE.fall_pipe;
+  const len = pipe.top_z - pipe.bottom_z;
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(pipe.diameter / 2, pipe.diameter / 2, len, 12),
+    new THREE.MeshStandardMaterial(FALL_PIPE_MAT)
+  );
+  mesh.rotation.x = Math.PI / 2;
+  mesh.position.set(pipe.x, pipe.y, (pipe.top_z + pipe.bottom_z) / 2);
+  group.add(mesh);
+}
 
-  for (const ex of TOPSIDE.excavators) {
-    // TODO: TOPSIDE excavators lack Y (athwartships) position — placed on CL until data supplied.
-    const y = 0;
+/**
+ * Rectangular coaming ring around a hold opening.
+ * @param {THREE.Group} group
+ * @param {{ id: number, x0: number, x1: number }} hold
+ */
+function buildHoldCoaming(group, hold) {
+  const deckZ = TOPSIDE.main_deck_z;
+  const topZ = TOPSIDE.hold_coaming_z;
+  const hy = TOPSIDE.hold_y_half;
+  const holdGroup = new THREE.Group();
+  holdGroup.name = `hold_${hold.id}`;
 
-    addEdges(group, addBox(
-      group,
-      ex.x - pedestalR, ex.x + pedestalR,
-      y - pedestalR, y + pedestalR,
-      ex.pedestal_z, ex.pivot_z, mat
+  const outlinePts = [
+    new THREE.Vector3(hold.x0, -hy, deckZ),
+    new THREE.Vector3(hold.x1, -hy, deckZ),
+    new THREE.Vector3(hold.x1, hy, deckZ),
+    new THREE.Vector3(hold.x0, hy, deckZ),
+    new THREE.Vector3(hold.x0, -hy, deckZ)
+  ];
+  holdGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(outlinePts),
+    new THREE.LineBasicMaterial(HOLD_COAMING_MAT)
+  ));
+
+  const topOutline = outlinePts.map((p) => new THREE.Vector3(p.x, p.y, topZ));
+  topOutline.push(topOutline[0].clone());
+  holdGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(topOutline),
+    new THREE.LineBasicMaterial(HOLD_COAMING_MAT)
+  ));
+
+  const corners = [
+    [hold.x0, -hy], [hold.x1, -hy], [hold.x1, hy], [hold.x0, hy]
+  ];
+  for (const [cx, cy] of corners) {
+    holdGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(cx, cy, deckZ),
+        new THREE.Vector3(cx, cy, topZ)
+      ]),
+      new THREE.LineBasicMaterial(HOLD_COAMING_MAT)
     ));
-
-    const pivot = new THREE.Vector3(ex.x, y, ex.pivot_z);
-    const tip = new THREE.Vector3(sduX, y, ex.reach_top_z);
-    const mid = new THREE.Vector3().addVectors(pivot, tip).multiplyScalar(0.5);
-
-    addBoomSegment(group, pivot, mid, boomR, mat);
-    addBoomSegment(group, mid, tip, boomR * 0.85, mat);
   }
+
+  group.add(holdGroup);
 }
 
 /**
@@ -1924,74 +2856,77 @@ function addBoomSegment(group, a, b, radius, mat) {
   group.add(mesh);
 }
 
-function buildHoppers(group) {
-  const hop = TOPSIDE.hoppers;
-  const mainDeck = HULL.decks.upper_deck;
+function buildExcavators(group) {
   const mat = topsideMaterial();
+  const towerCx = (TOPSIDE.fp_tower.x0 + TOPSIDE.fp_tower.x1) / 2;
 
-  addEdges(group, addBox(
-    group, hop.x0, hop.x1, hop.y_inner, hop.y_outer, mainDeck, hop.top_z, mat
-  ));
-  addEdges(group, addBox(
-    group, hop.x0, hop.x1, -hop.y_outer, -hop.y_inner, mainDeck, hop.top_z, mat
-  ));
-}
+  for (const ex of TOPSIDE.excavators) {
+    const pedestalTop = ex.pedestal_z + ex.pedestal_h;
+    const halfFoot = ex.pedestal_h / 2;
+    const boomR = ex.pedestal_h / 6;
 
-function buildMainProps(group) {
-  const mat = propulsionMaterial();
-  for (const p of TOPSIDE.propulsion.main_props) {
-    const r = p.diameter / 2;
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, r, 10), mat);
-    mesh.rotation.z = Math.PI / 2;
-    mesh.position.set(p.x, p.y, p.z);
-    group.add(mesh);
+    addBox(
+      group,
+      ex.x - halfFoot, ex.x + halfFoot,
+      ex.y - halfFoot, ex.y + halfFoot,
+      ex.pedestal_z, pedestalTop, mat
+    );
+
+    const pivot = new THREE.Vector3(ex.x, ex.y, ex.pivot_z);
+    const tip = new THREE.Vector3(towerCx, ex.y, ex.reach_top_z);
+    const mid = new THREE.Vector3().addVectors(pivot, tip).multiplyScalar(0.5);
+
+    addBoomSegment(group, pivot, mid, boomR, mat);
+    addBoomSegment(group, mid, tip, boomR, mat);
   }
 }
 
-function buildAzimuthPods(group) {
-  const mat = new THREE.LineBasicMaterial({ color: PROPULSION_MAT.color });
-  for (const pod of TOPSIDE.propulsion.azimuth) {
-    // TODO: azimuth pod radius/length not in TOPSIDE — marker from pod.z to baseline only.
-    const pts = [
-      new THREE.Vector3(pod.x, pod.y, pod.z),
-      new THREE.Vector3(pod.x, pod.y, 0)
-    ];
-    group.add(new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(pts),
+function buildAftStructures(group) {
+  const mat = topsideMaterial();
+  const aft = TOPSIDE.aft;
+
+  for (const pc of aft.pipe_cases) {
+    const [dx, dz, dy] = pc.size;
+    addBox(
+      group,
+      pc.x, pc.x + dx,
+      pc.y, pc.y + dy,
+      pc.base_z, pc.base_z + dz,
       mat
-    ));
+    );
   }
-}
 
-function buildBowThruster(group) {
-  const bt = TOPSIDE.propulsion.bow_thruster;
-  const mat = propulsionMaterial();
-  const r = bt.diameter / 2;
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(r, r, bt.diameter, 8),
-    mat
+  const crane = aft.heila_crane;
+  const pedestalTop = crane.pedestal_z + crane.pedestal_h;
+  const halfFoot = crane.pedestal_h / 2;
+
+  addBox(
+    group,
+    crane.x - halfFoot, crane.x + halfFoot,
+    crane.y - halfFoot, crane.y + halfFoot,
+    crane.pedestal_z, pedestalTop, mat
   );
-  mesh.rotation.x = Math.PI / 2;
-  mesh.position.set(bt.x, bt.y, bt.z);
-  group.add(mesh);
-}
 
-function buildPropulsion(parent) {
-  propulsionGroup = new THREE.Group();
-  propulsionGroup.name = "propulsion";
-  buildMainProps(propulsionGroup);
-  buildAzimuthPods(propulsionGroup);
-  buildBowThruster(propulsionGroup);
-  parent.add(propulsionGroup);
+  const boomBase = new THREE.Vector3(crane.x, crane.y, pedestalTop);
+  const boomTip = new THREE.Vector3(crane.x, crane.y, crane.boom_reach_z);
+  addBoomSegment(group, boomBase, boomTip, crane.pedestal_h / 6, mat);
 }
 
 function buildStructures(parent) {
   structuresGroup = new THREE.Group();
   structuresGroup.name = "structures";
-  buildHouse(structuresGroup);
-  buildSduTower(structuresGroup);
+  buildAccommodationOld(structuresGroup);
+  buildBridgeWings(structuresGroup);
+  buildAccommodationNew(structuresGroup);
+  buildMasts(structuresGroup);
+  buildFpTower(structuresGroup);
+  buildMoonpool(structuresGroup);
+  buildFallPipe(structuresGroup);
+  for (const hold of TOPSIDE.holds) {
+    buildHoldCoaming(structuresGroup, hold);
+  }
   buildExcavators(structuresGroup);
-  buildHoppers(structuresGroup);
+  buildAftStructures(structuresGroup);
   parent.add(structuresGroup);
 }
 
@@ -1999,7 +2934,12 @@ function buildTopside() {
   topsideGroup = new THREE.Group();
   topsideGroup.name = "topside";
   buildStructures(topsideGroup);
-  buildPropulsion(topsideGroup);
+
+  propulsionGroup = new THREE.Group();
+  propulsionGroup.name = "propulsion";
+  buildPropulsion(propulsionGroup);
+  topsideGroup.add(propulsionGroup);
+
   scene.add(topsideGroup);
 }
 
@@ -2067,20 +3007,20 @@ function addRulerPoint(p) {
 function updateReadout() {
   const el = document.getElementById("readout");
   if (rulerPoints.length === 0) {
-    el.innerHTML = "Линейка выкл. — включите и кликните две точки на корпусе.";
+    el.innerHTML = "Ruler off — enable it and click two points on the hull.";
     return;
   }
   const f = v => `${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}`;
-  let html = `P1 (x,y,z): ${f(rulerPoints[0])} м`;
+  let html = `P1 (x,y,z): ${f(rulerPoints[0])} m`;
   if (rulerPoints.length === 2) {
     const a = rulerPoints[0], b = rulerPoints[1];
     const dL = Math.abs(b.x - a.x), dB = Math.abs(b.y - a.y), dH = Math.abs(b.z - a.z);
     const dist = a.distanceTo(b);
-    html += `<br>P2 (x,y,z): ${f(b)} м`
-      + `<br><span class="big">Расстояние: ${dist.toFixed(2)} м</span>`
-      + `<br>ΔL: ${dL.toFixed(2)} м &nbsp; ΔB: ${dB.toFixed(2)} м &nbsp; ΔH: ${dH.toFixed(2)} м`;
+    html += `<br>P2 (x,y,z): ${f(b)} m`
+      + `<br><span class="big">Distance: ${dist.toFixed(2)} m</span>`
+      + `<br>ΔL: ${dL.toFixed(2)} m &nbsp; ΔB: ${dB.toFixed(2)} m &nbsp; ΔH: ${dH.toFixed(2)} m`;
   } else {
-    html += `<br><span class="hint">Кликните вторую точку…</span>`;
+    html += `<br><span class="hint">Click the second point…</span>`;
   }
   el.innerHTML = html;
 }
@@ -2152,9 +3092,9 @@ function resetView() {
 function updateLegend() {
   document.getElementById("legend").innerHTML =
     `<b>${SHIP.name}</b> · IMO ${SHIP.imo}<br>`
-    + `LOA ${SHIP.loa} · LPP ${SHIP.lpp} · B ${SHIP.beam} · D ${SHIP.depth} · T ${SHIP.draft} м<br>`
-    + `<span class="hint">Stage 1 — схематический корпус по HULL (лофтинг, COARSE обводы). `
-    + `Детализация — в следующих итерациях.</span>`;
+    + `LOA ${SHIP.loa} · LPP ${SHIP.lpp} · B ${SHIP.beam} · D ${SHIP.depth} · T ${SHIP.draft} m<br>`
+    + `<span class="hint">Stage 1 — scaled envelope (ship particulars). `
+    + `Hull form added by tracing.</span>`;
   updateReadout();
 }
 
@@ -2171,6 +3111,7 @@ function onResize() {
 function init() {
   setupScene();
   buildGrid();
+  buildDimensionAnnotations();
   buildAxes();
   buildHull();
   buildWaterline();

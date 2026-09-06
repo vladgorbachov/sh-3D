@@ -15,20 +15,20 @@ const OUT_FILE = join(DIST_DIR, "SeaHorse_3D_viewer.html");
 const BODY_HTML = `  <div id="viewport"></div>
   <div id="legend" class="panel"></div>
   <div id="toolbar" class="panel">
-    <button id="btnRuler">Линейка</button>
-    <button id="btnClear">Сброс замера</button>
-    <button id="btnWater">Ватерлиния</button>
-    <button id="btnDecks">Палубы</button>
-    <button id="btnGrid">Сетка</button>
+    <button id="btnRuler">Ruler</button>
+    <button id="btnClear">Clear measurement</button>
+    <button id="btnWater">Waterline</button>
+    <button id="btnDecks">Decks</button>
+    <button id="btnGrid">Grid</button>
     <button id="btnStructures">Structures</button>
     <button id="btnThrusters">Thrusters</button>
-    <button id="btnReset">Вид по умолч.</button>
+    <button id="btnReset">Default view</button>
   </div>
   <div id="readout" class="panel"></div>
   <div id="help" class="panel">
-    <b>Управление</b><br>
-    Вращать — ЛКМ, зум — колесо, панорама — ПКМ.<br>
-    Замер — кнопка «Линейка», затем два клика по корпусу (привязка к углам габарита).
+    <b>Controls</b><br>
+    Rotate — LMB, zoom — wheel, pan — RMB.<br>
+    Measure — press Ruler, then click two points on the hull (snaps to envelope corners).
   </div>`;
 
 const SRC_ORDER = [
@@ -36,6 +36,8 @@ const SRC_ORDER = [
   "scene-setup.js",
   "hull-envelope.js",
   "annotations.js",
+  "dimension-annotations.js",
+  "propulsion.js",
   "topside.js",
   "ruler.js",
   "ui.js",
@@ -73,11 +75,11 @@ function buildHtml() {
   const app = buildAppScript();
 
   return `<!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEA HORSE — 3D масштабный чертёж (MVP)</title>
+<title>Seahorse — 3D scaled plan (MVP)</title>
 <style>
 ${css}
 </style>
