@@ -1,5 +1,6 @@
 /**
- * Module: base_cone — triangular gusset plates and bow-sector step rungs at column foot.
+ * Module: base_cone — triangular gusset plates with a top flange, and bow-sector step rungs
+ * at the column foot.
  */
 
 /* global THREE, CONFIRMED, DRAFT, UNITS, DimResolve, GeomBuild, ModuleMeta */
@@ -7,31 +8,37 @@
 const BaseConeModule = (() => {
   const dColumnDiameter = DimResolve.resolve(CONFIRMED.columnDiameter, null);
   const dGussetBase = DimResolve.resolve(CONFIRMED.gussetBaseLength, null);
+  const dGussetSlope = DimResolve.resolve(CONFIRMED.gussetSlopeLength, null);
   const dGussetHeight = DimResolve.resolve(CONFIRMED.gussetHeight, null);
   const dGussetOffset = DimResolve.resolve(CONFIRMED.baseGussetAngularOffset, null);
+  const dFlangeWidth = DimResolve.resolve(CONFIRMED.gussetTopFlangeWidth, null);
   const dStepCount = DimResolve.resolve(CONFIRMED.baseStepRungCount, null);
   const dStepSector = DimResolve.resolve(CONFIRMED.baseStepSector, null);
+  const dStepElevations = DimResolve.resolve(CONFIRMED.baseStepElevations, null);
+  const dStepReach = DimResolve.resolve(CONFIRMED.baseStepReach, null);
+  const dStepWidth = DimResolve.resolve(CONFIRMED.baseStepWidth, null);
+  const dStepEndDrop = DimResolve.resolve(CONFIRMED.baseStepEndDrop, null);
   const dPlateT = DimResolve.resolve(null, DRAFT.gussetPlateThickness);
-  const dStepLow = DimResolve.resolve(null, DRAFT.baseStepLowestElevation);
-  const dStepSpace = DimResolve.resolve(null, DRAFT.baseStepVerticalSpacing);
-  const dStepReach = DimResolve.resolve(null, DRAFT.baseStepReach);
-  const dStepWidth = DimResolve.resolve(null, DRAFT.baseStepWidth);
+  const dFlangeT = DimResolve.resolve(null, DRAFT.gussetTopFlangeThickness);
   const dStepBarDia = DimResolve.resolve(null, DRAFT.baseStepBarDiameter);
 
   const GUSSET_COUNT = 4; // derived from photo layout
   const DEG_TO_RAD = Math.PI / 180; // derived from Math.PI
+  const SLOPE_MISMATCH_TOLERANCE_MM = 30; // derived from gusset triangle closure check
 
   const dimMap = {
     columnDiameter: dColumnDiameter,
     gussetBaseLength: dGussetBase,
     gussetHeight: dGussetHeight,
+    gussetTopFlangeWidth: dFlangeWidth,
     baseGussetAngularOffset: dGussetOffset,
     baseStepRungCount: dStepCount,
-    gussetPlateThickness: dPlateT,
-    baseStepLowestElevation: dStepLow,
-    baseStepVerticalSpacing: dStepSpace,
+    baseStepElevations: dStepElevations,
     baseStepReach: dStepReach,
     baseStepWidth: dStepWidth,
+    baseStepEndDrop: dStepEndDrop,
+    gussetPlateThickness: dPlateT,
+    gussetTopFlangeThickness: dFlangeT,
     baseStepBarDiameter: dStepBarDia,
   };
 
@@ -42,14 +49,16 @@ const BaseConeModule = (() => {
       'gussetBaseLength',
       'gussetSlopeLength',
       'gussetHeight',
+      'gussetTopFlangeWidth',
       'baseGussetAngularOffset',
       'baseStepRungCount',
       'baseStepSector',
-      'gussetPlateThickness',
-      'baseStepLowestElevation',
-      'baseStepVerticalSpacing',
+      'baseStepElevations',
       'baseStepReach',
       'baseStepWidth',
+      'baseStepEndDrop',
+      'gussetPlateThickness',
+      'gussetTopFlangeThickness',
       'baseStepBarDiameter',
     ],
   };
@@ -146,7 +155,42 @@ const BaseConeModule = (() => {
   }
 
   /**
-   * U-shaped step rung welded to column, opening outward in sector direction.
+   * Flat flange plate along the full sloping edge, forming a T in section with the gusset plate.
+   * @param {number} yaw rad
+   * @returns {THREE.Mesh}
+   */
+  function makeGussetTopFlange(yaw) {
+    const sources = [dFlangeWidth.source, dFlangeT.source];
+    const innerMm = dColumnDiameter.value / 2;
+    const baseMm = dGussetBase.value;
+    const heightMm = dGussetHeight.value;
+    const flangeWidthMm = dFlangeWidth.value;
+    const flangeThickMm = dFlangeT.value;
+
+    const slopeLenMm = Math.hypot(baseMm, heightMm);
+    const outwardX = heightMm / slopeLenMm;
+    const outwardY = baseMm / slopeLenMm;
+    const midXmm = innerMm + baseMm / 2 + outwardX * flangeThickMm / 2;
+    const midYmm = heightMm / 2 + outwardY * flangeThickMm / 2;
+
+    const flange = GeomBuild.mesh(
+      new THREE.BoxGeometry(scene(slopeLenMm), scene(flangeThickMm), scene(flangeWidthMm)),
+      sources
+    );
+    flange.position.set(scene(midXmm), scene(midYmm), 0);
+    flange.rotation.z = Math.atan2(heightMm, -baseMm);
+    flange.userData.partType = 'gusset_top_flange';
+    flange.userData.slopeLengthMm = slopeLenMm;
+
+    const holder = new THREE.Group();
+    holder.rotation.y = yaw;
+    holder.add(flange);
+    return holder;
+  }
+
+  /**
+   * U-shaped step rung welded to the column: legs out along the sector direction, a downward
+   * bend at the free end, then the tread bar across at the lower level.
    * @param {THREE.Group} grp
    * @param {number} yMm elevation mm
    * @param {number} colRadiusMm
@@ -157,31 +201,57 @@ const BaseConeModule = (() => {
     const barR = scene(dStepBarDia.value / 2);
     const reach = dStepReach.value;
     const halfW = dStepWidth.value / 2;
+    const dropMm = dStepEndDrop.value;
     const y = scene(yMm);
+    const yTread = scene(yMm - dropMm);
     const halfAngle = halfW / colRadiusMm;
-    const legAzA = azimuth - halfAngle;
-    const legAzB = azimuth + halfAngle;
-    const wallA = radialPoint(legAzA, colRadiusMm);
-    const wallB = radialPoint(legAzB, colRadiusMm);
+    const wallA = radialPoint(azimuth - halfAngle, colRadiusMm);
+    const wallB = radialPoint(azimuth + halfAngle, colRadiusMm);
     const outX = Math.sin(azimuth);
     const outZ = -Math.cos(azimuth);
-    const outerA = {
-      x: wallA.x + outX * reach,
-      z: wallA.z + outZ * reach,
-    };
-    const outerB = {
-      x: wallB.x + outX * reach,
-      z: wallB.z + outZ * reach,
-    };
+    const outerA = { x: wallA.x + outX * reach, z: wallA.z + outZ * reach };
+    const outerB = { x: wallB.x + outX * reach, z: wallB.z + outZ * reach };
 
     const ptWallA = new THREE.Vector3(scene(wallA.x), y, scene(wallA.z));
     const ptOuterA = new THREE.Vector3(scene(outerA.x), y, scene(outerA.z));
+    const ptTreadA = new THREE.Vector3(scene(outerA.x), yTread, scene(outerA.z));
+    const ptTreadB = new THREE.Vector3(scene(outerB.x), yTread, scene(outerB.z));
     const ptOuterB = new THREE.Vector3(scene(outerB.x), y, scene(outerB.z));
     const ptWallB = new THREE.Vector3(scene(wallB.x), y, scene(wallB.z));
 
-    grp.add(GeomBuild.pipe(ptWallA, ptOuterA, barR, sources));
-    grp.add(GeomBuild.pipe(ptOuterA, ptOuterB, barR, sources));
-    grp.add(GeomBuild.pipe(ptOuterB, ptWallB, barR, sources));
+    const legA = GeomBuild.pipe(ptWallA, ptOuterA, barR, sources);
+    const bendA = GeomBuild.pipe(ptOuterA, ptTreadA, barR, sources);
+    const tread = GeomBuild.pipe(ptTreadA, ptTreadB, barR, sources);
+    const bendB = GeomBuild.pipe(ptTreadB, ptOuterB, barR, sources);
+    const legB = GeomBuild.pipe(ptOuterB, ptWallB, barR, sources);
+
+    [legA, bendA, tread, bendB, legB].forEach((part) => {
+      part.userData.partType = 'base_step';
+      part.userData.stepElevationMm = yMm;
+      grp.add(part);
+    });
+    tread.userData.partType = 'base_step_tread';
+  }
+
+  /**
+   * The triangle is over-determined: base, height and sloping edge were all measured.
+   * @param {number} slopeLenMm built sloping edge from base and height
+   */
+  function logGussetTriangleCheck(slopeLenMm) {
+    const measured = dGussetSlope.value;
+    if (measured == null) return;
+    const deltaMm = Math.abs(slopeLenMm - measured);
+    console.info(
+      `[base_cone] gusset sloping edge built from base and height: ${slopeLenMm.toFixed(1)} mm; `
+      + `measured ${measured} mm; difference ${deltaMm.toFixed(1)} mm`
+    );
+    if (deltaMm > SLOPE_MISMATCH_TOLERANCE_MM) {
+      console.error(
+        `[base_cone] gusset triangle does not close: base ${dGussetBase.value} mm, `
+        + `height ${dGussetHeight.value} mm and sloping edge ${measured} mm differ by `
+        + `${deltaMm.toFixed(1)} mm`
+      );
+    }
   }
 
   /**
@@ -189,13 +259,19 @@ const BaseConeModule = (() => {
    */
   function build() {
     if (
-      dColumnDiameter.value === null || dGussetBase.value === null
-      || dGussetHeight.value === null || dGussetOffset.value === null
-      || dStepCount.value === null || dStepSector.value === null
-      || dPlateT.value === null || dStepLow.value === null
-      || dStepSpace.value === null || dStepReach.value === null
-      || dStepWidth.value === null || dStepBarDia.value === null
+      Object.values(dimMap).some((d) => d.value === null)
+      || dStepSector.value === null
     ) {
+      return null;
+    }
+
+    const stepElevations = dStepElevations.value;
+    if (!Array.isArray(stepElevations) || stepElevations.length !== dStepCount.value) {
+      console.error(
+        `[base_cone] baseStepElevations holds ${
+          Array.isArray(stepElevations) ? stepElevations.length : 0
+        } entries, expected baseStepRungCount ${dStepCount.value}`
+      );
       return null;
     }
 
@@ -211,27 +287,44 @@ const BaseConeModule = (() => {
     gussetYawsFromOffset(dGussetOffset.value).forEach((yaw) => {
       grp.add(makeGussetOutline(yaw));
       grp.add(makeGussetSolid(yaw));
+      grp.add(makeGussetTopFlange(yaw));
     });
+
+    logGussetTriangleCheck(Math.hypot(dGussetBase.value, dGussetHeight.value));
 
     const colRadius = dColumnDiameter.value / 2;
     const stepSources = [
-      dStepLow.source,
-      dStepSpace.source,
+      dStepElevations.source,
       dStepReach.source,
       dStepWidth.source,
+      dStepEndDrop.source,
       dStepBarDia.source,
     ];
-    const topStepY = dStepLow.value + dStepSpace.value * (dStepCount.value - 1);
+
+    const topStepY = Math.max(...stepElevations);
     if (topStepY > dGussetHeight.value) {
       console.warn(
-        `[base_cone] top base step at ${topStepY} mm exceeds gusset height ${dGussetHeight.value} mm — expected slightly below gusset top per field photos`
+        `[base_cone] top base step at ${topStepY} mm exceeds gusset height ${dGussetHeight.value} mm — expected below gusset top per field photos`
       );
     }
 
-    for (let i = 0; i < dStepCount.value; i += 1) {
-      const yMm = dStepLow.value + i * dStepSpace.value;
-      addStepRung(grp, yMm, colRadius, stepAzimuth, stepSources);
+    for (let i = 1; i < stepElevations.length; i += 1) {
+      if (stepElevations[i] <= stepElevations[i - 1]) {
+        console.error(
+          `[base_cone] baseStepElevations not ascending: `
+          + `${stepElevations[i - 1]} mm then ${stepElevations[i]} mm`
+        );
+      }
     }
+
+    stepElevations.forEach((yMm) => {
+      addStepRung(grp, yMm, colRadius, stepAzimuth, stepSources);
+    });
+
+    console.info(
+      `[base_cone] base steps at ${stepElevations.join(', ')} mm above TOP DECK `
+      + `(reach ${dStepReach.value} mm, width ${dStepWidth.value} mm, end drop ${dStepEndDrop.value} mm)`
+    );
 
     return grp;
   }

@@ -5,10 +5,7 @@
 const DRAFT = {
   // --- base_cone ---
   gussetPlateThickness: 10, // DRAFT: gusset plate thickness, datum gusset plate cross-section
-  baseStepLowestElevation: 450, // DRAFT: lowest base step centre elevation, datum platform TOP DECK vertical Y
-  baseStepVerticalSpacing: 420, // DRAFT: vertical spacing between base steps, datum platform TOP DECK vertical Y
-  baseStepReach: 320, // DRAFT: horizontal reach of base step tread from column outer surface, datum column surface at bow sector
-  baseStepWidth: 280, // DRAFT: base step tread width along column arc, datum column surface at bow sector
+  gussetTopFlangeThickness: 10, // DRAFT: flange plate thickness on the gusset sloping edge, datum flange cross-section
   baseStepBarDiameter: 22, // DRAFT: base step bar diameter, datum step bar cross-section
 
   // --- platform ---
@@ -34,17 +31,8 @@ const DRAFT = {
   // --- light_tiers ---
   lanternBodyDia: 130, // DRAFT: DHR70 lantern body outer diameter from datasheet
   lanternBodyHeight: 160, // DRAFT: DHR70 lantern body height from datasheet
-  bracketAngleLegSize: 50, // DRAFT: angle profile leg dimension, datum light bracket horizontal angle
-  bracketAngleThickness: 6, // DRAFT: angle profile material thickness, datum light bracket horizontal angle
-  bracketAngleLength: 450, // DRAFT: column wall to vertical strap, horizontal outboard reach
-  bracketStrapThickness: 6, // DRAFT: flat strap material thickness, datum light bracket vertical strap
-  bracketStrapHeight: 700, // DRAFT: vertical distance between the two lantern plate centres
-  bracketStrapReturnLength: 230, // DRAFT: bent-out horizontal return at each end of the vertical strap; increased by 150 mm on field observation, still needs measuring
   bracketPlateThickness: 10, // DRAFT: square lantern plate thickness
-  bracketBraceTubeDiameter: 33.4, // DRAFT: one inch nominal round tube on lantern bracket diagonal brace
-  unusedBracketDiscDiameter: 175, // DRAFT: flat round disc diameter at cross tube ends, 150-200 mm, needs measuring
   unusedBracketDiscThickness: 8, // DRAFT: flat round disc thickness on unused port bracket
-  unusedBracketBraceTubeDiameter: 33.4, // DRAFT: one inch nominal round tube on unused bracket diagonal brace
 
   // --- cage_ladder ---
   ladderWidth: 400, // DRAFT: clear distance between ladder stiles, datum ladder centreline, horizontal perpendicular to ladder plane
@@ -53,11 +41,8 @@ const DRAFT = {
   ladderStileThickness: 6, // DRAFT: stile strip thickness on edge, datum stile cross-section athwart
   ladderRungSize: 22, // DRAFT: square rung bar side length, datum rung cross-section
   cageLadderWallGap: 80, // DRAFT: clearance from column aft wall to ladder back face, datum column surface aft sector
-  cageCollarRingDiameter: 774, // DRAFT: collar ring centreline diameter on column; provisional, halved from prior stile-reach ring ~1061 mm
-  cageCollarSpokeLength: 137, // DRAFT: radial spoke length from column surface to collar ring centreline; provisional, halved from prior ~274 mm
   cageCollarConnectingPlateWidth: 80, // DRAFT: connecting plate width athwartships; provisional
   cageCollarConnectingPlateLength: 120, // DRAFT: connecting plate length fore-aft from collar ring outer edge to stile bow face; provisional
-  cageHoopArcRadius: 479, // DRAFT: cage hoop open-arc centreline radius from column axis; provisional, matches load-path geometry
   cageLadderHoopStripWidth: 40, // DRAFT: horizontal hoop strip width, datum hoop cross-section
   cageLadderHoopStripThickness: 6, // DRAFT: horizontal hoop strip thickness, datum hoop cross-section
   cageVerticalStripWidth: 35, // DRAFT: measure flat bar width on cage vertical strip
@@ -68,10 +53,13 @@ const DRAFT = {
   cageCollarSpokeDiameter: 22, // DRAFT: radial spoke bar diameter on cage attachment collar ring, datum spoke cross-section
 
   // --- mast_hoops ---
-  protectorCentreStayLength: 300, // DRAFT: column wall to cross bar along centre stay; original confirmed 500 mm produced a pointed plan shape — needs re-measuring
   protectorBarDiameter: 32, // DRAFT: round bar diameter on protector centre stay and cross bar, needs measuring
-  protectorCurveControlDistance: 200, // DRAFT: plan offset from cross bar end to quadratic curve control point; increase for rounder swept ends — needs re-measuring
   protectorTiltAngle: 3, // DRAFT: tilt of the protector assembly plane from horizontal, degrees
+
+  // --- cable_tray ---
+  cableTrayBracketSpacing: 1200, // DRAFT: vertical spacing between cable tray support brackets on the column, datum platform TOP DECK vertical Y
+  cableTrayDepth: 60, // DRAFT: cable tray side wall depth, datum tray cross-section
+  cableTrayThickness: 3, // DRAFT: cable tray material thickness, datum tray cross-section
 
   // --- topmast (photo / field measurement only) ---
   topmastFootElevationY: 7970, // DRAFT: elevation of pyramidal lattice foot above COMP BR DECK (platform TOP DECK)
@@ -126,10 +114,7 @@ const DRAFT = {
  */
 const DRAFT_REGISTRY = [
   { module: 'base_cone', parameter: 'gussetPlateThickness', description: 'gusset plate thickness at column foot', datum: 'gusset plate', plane: 'cross-section' },
-  { module: 'base_cone', parameter: 'baseStepLowestElevation', description: 'lowest base step centre elevation', datum: 'platform TOP DECK', plane: 'vertical (Y)' },
-  { module: 'base_cone', parameter: 'baseStepVerticalSpacing', description: 'vertical spacing between base steps on column', datum: 'platform TOP DECK', plane: 'vertical (Y)' },
-  { module: 'base_cone', parameter: 'baseStepReach', description: 'horizontal reach of base step tread from column surface', datum: 'platform TOP DECK', plane: 'horizontal at bow sector' },
-  { module: 'base_cone', parameter: 'baseStepWidth', description: 'base step tread width along column arc', datum: 'platform TOP DECK', plane: 'horizontal at bow sector' },
+  { module: 'base_cone', parameter: 'gussetTopFlangeThickness', description: 'flange plate thickness on the gusset sloping edge', datum: 'gusset top flange', plane: 'cross-section' },
   { module: 'base_cone', parameter: 'baseStepBarDiameter', description: 'base step bar diameter', datum: 'platform TOP DECK', plane: 'cross-section' },
   { module: 'platform', parameter: 'platformDeckThickness', description: 'chequer deck plate thickness from TOP DECK downward', datum: 'platform TOP DECK', plane: 'vertical (Y)' },
   { module: 'platform', parameter: 'platformOctagonFlatSideBow', description: 'bow flat edge length of octagon plan', datum: 'column centreline', plane: 'horizontal (XZ)' },
@@ -151,28 +136,16 @@ const DRAFT_REGISTRY = [
   { module: 'platform', parameter: 'platformColumnGuardRingHeight', description: 'column guard ring height above TOP DECK', datum: 'platform TOP DECK', plane: 'vertical (Y)' },
   { module: 'light_tiers', parameter: 'lanternBodyDia', description: 'DHR70 lantern body outer diameter from datasheet', datum: 'Den Haan Rotterdam DHR70', plane: 'catalogue' },
   { module: 'light_tiers', parameter: 'lanternBodyHeight', description: 'DHR70 lantern body height from datasheet', datum: 'Den Haan Rotterdam DHR70', plane: 'catalogue' },
-  { module: 'light_tiers', parameter: 'bracketAngleLegSize', description: 'angle profile leg dimension on horizontal bracket member', datum: 'light bracket horizontal angle', plane: 'cross-section' },
-  { module: 'light_tiers', parameter: 'bracketAngleThickness', description: 'angle profile material thickness on horizontal bracket member', datum: 'light bracket horizontal angle', plane: 'cross-section' },
-  { module: 'light_tiers', parameter: 'bracketAngleLength', description: 'horizontal reach from column wall to vertical strap', datum: 'column surface', plane: 'horizontal plan' },
-  { module: 'light_tiers', parameter: 'bracketStrapThickness', description: 'flat strap material thickness on vertical bracket member', datum: 'light bracket vertical strap', plane: 'cross-section' },
-  { module: 'light_tiers', parameter: 'bracketStrapHeight', description: 'vertical distance between the two lantern plate centres', datum: 'light bracket vertical strap', plane: 'vertical (Y)' },
-  { module: 'light_tiers', parameter: 'bracketStrapReturnLength', description: 'bent-out horizontal return at each end of the vertical strap', datum: 'light bracket vertical strap', plane: 'horizontal plan' },
   { module: 'light_tiers', parameter: 'bracketPlateThickness', description: 'square lantern plate thickness', datum: 'lantern mounting plate', plane: 'cross-section' },
-  { module: 'light_tiers', parameter: 'bracketBraceTubeDiameter', description: 'one inch nominal round tube outside diameter on lantern bracket diagonal brace', datum: 'light bracket diagonal brace', plane: 'cross-section' },
-  { module: 'light_tiers', parameter: 'unusedBracketDiscDiameter', description: 'flat round disc diameter at cross tube ends on unused port bracket (150-200 mm, needs measuring)', datum: 'unused port bracket cross tube end', plane: 'cross-section' },
   { module: 'light_tiers', parameter: 'unusedBracketDiscThickness', description: 'flat round disc thickness on unused port bracket', datum: 'unused port bracket disc', plane: 'cross-section' },
-  { module: 'light_tiers', parameter: 'unusedBracketBraceTubeDiameter', description: 'one inch nominal round tube on unused port bracket diagonal brace', datum: 'unused port bracket diagonal brace', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'ladderWidth', description: 'clear distance between ladder stiles', datum: 'ladder centreline', plane: 'horizontal perpendicular to ladder' },
   { module: 'cage_ladder', parameter: 'ladderRungSpacing', description: 'vertical spacing between ladder rungs', datum: 'COMP BR DECK', plane: 'vertical (Y)' },
   { module: 'cage_ladder', parameter: 'ladderStileWidth', description: 'stile strip width normal to ladder plane', datum: 'stile cross-section', plane: 'fore-aft' },
   { module: 'cage_ladder', parameter: 'ladderStileThickness', description: 'stile strip thickness on edge', datum: 'stile cross-section', plane: 'athwart' },
   { module: 'cage_ladder', parameter: 'ladderRungSize', description: 'square rung bar side length', datum: 'rung cross-section', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'cageLadderWallGap', description: 'clearance from column aft wall to ladder back face', datum: 'column surface aft sector', plane: 'horizontal (XZ)' },
-  { module: 'cage_ladder', parameter: 'cageCollarRingDiameter', description: 'collar ring centreline diameter on column (provisional halved value)', datum: 'column centreline', plane: 'horizontal (XZ)' },
-  { module: 'cage_ladder', parameter: 'cageCollarSpokeLength', description: 'radial spoke length from column surface to collar ring centreline (provisional halved value)', datum: 'column surface', plane: 'horizontal radial' },
   { module: 'cage_ladder', parameter: 'cageCollarConnectingPlateWidth', description: 'connecting plate width athwartships between collar ring and stile', datum: 'collar connecting plate', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'cageCollarConnectingPlateLength', description: 'connecting plate length fore-aft from collar ring outer edge to stile bow face', datum: 'collar connecting plate', plane: 'horizontal (XZ)' },
-  { module: 'cage_ladder', parameter: 'cageHoopArcRadius', description: 'cage hoop open-arc centreline radius from column axis', datum: 'column centreline', plane: 'horizontal (XZ)' },
   { module: 'cage_ladder', parameter: 'cageLadderHoopStripWidth', description: 'horizontal hoop strip width', datum: 'cage hoop', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'cageLadderHoopStripThickness', description: 'horizontal hoop strip thickness', datum: 'cage hoop', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'cageVerticalStripWidth', description: 'flat bar width on cage vertical strip', datum: 'cage vertical strip', plane: 'cross-section' },
@@ -181,10 +154,11 @@ const DRAFT_REGISTRY = [
   { module: 'cage_ladder', parameter: 'cageLadderBracketWidth', description: 'mast bracket strip width', datum: 'mast bracket', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'cageLadderBracketThickness', description: 'mast bracket strip thickness', datum: 'mast bracket', plane: 'cross-section' },
   { module: 'cage_ladder', parameter: 'cageCollarSpokeDiameter', description: 'radial spoke bar diameter on cage attachment collar ring', datum: 'collar spoke', plane: 'cross-section' },
-  { module: 'mast_hoops', parameter: 'protectorCentreStayLength', description: 'column wall to cross bar along centre stay', datum: 'protector centre stay', plane: 'horizontal plan' },
   { module: 'mast_hoops', parameter: 'protectorBarDiameter', description: 'round bar diameter on protector centre stay and cross bar, needs measuring', datum: 'protector bar', plane: 'cross-section' },
-  { module: 'mast_hoops', parameter: 'protectorCurveControlDistance', description: 'plan offset from cross bar end to quadratic curve control point', datum: 'protector cross bar curved end', plane: 'horizontal plan' },
   { module: 'mast_hoops', parameter: 'protectorTiltAngle', description: 'tilt of the protector assembly plane from horizontal', datum: 'protector assembly', plane: 'vertical (Y)' },
+  { module: 'cable_tray', parameter: 'cableTrayBracketSpacing', description: 'vertical spacing between cable tray support brackets on the column', datum: 'platform TOP DECK', plane: 'vertical (Y)' },
+  { module: 'cable_tray', parameter: 'cableTrayDepth', description: 'cable tray side wall depth', datum: 'cable tray', plane: 'cross-section' },
+  { module: 'cable_tray', parameter: 'cableTrayThickness', description: 'cable tray material thickness', datum: 'cable tray', plane: 'cross-section' },
   { module: 'topmast', parameter: 'topmastFootElevationY', description: 'elevation of pyramidal lattice foot above COMP BR DECK (platform deck top)', datum: 'platform deck top', plane: 'vertical (Y)' },
   { module: 'topmast', parameter: 'topmastFootOffsetX', description: 'lattice centre offset X from column axis on platform', datum: 'column centreline', plane: 'horizontal (XZ)' },
   { module: 'topmast', parameter: 'topmastFootOffsetZ', description: 'lattice centre offset Z from column axis on platform', datum: 'column centreline', plane: 'horizontal (XZ)' },

@@ -1,8 +1,9 @@
 /**
  * Module: mast_hoops — bow-side protectors welded to the mast column only.
  *
- * Plan shape: coordinate-built T — centre stay A–B, straight cross bar D–C,
- * quadratic curved ends C–E and D–F with one control point each.
+ * Plan shape: coordinate-built T — centre stay A–B, straight cross bar D–C, and two cubic
+ * curved ends C–E and D–F. The weld points E and F come from the measured chord between them;
+ * the curve shape is solved to match the measured overall width and outer bar length.
  */
 
 /* global THREE, CONFIRMED, DRAFT, UNITS, DimResolve, GeomBuild, ModuleMeta, RENDER_CONFIG, AttachmentElevations */
@@ -11,18 +12,19 @@ const MastHoopsModule = (() => {
   const dColDia = DimResolve.resolve(CONFIRMED.columnDiameter, null);
   const dHoopCount = DimResolve.resolve(CONFIRMED.mastHoopCount, null);
   const dDirection = DimResolve.resolve(CONFIRMED.protectorDirection, null);
-  const dStayLen = DimResolve.resolve(null, DRAFT.protectorCentreStayLength);
+  const dStayLen = DimResolve.resolve(CONFIRMED.protectorCentreStayLength, null);
   const dCrossStraight = DimResolve.resolve(CONFIRMED.protectorCrossBarStraightLength, null);
+  const dOverallWidth = DimResolve.resolve(CONFIRMED.protectorOverallWidth, null);
+  const dOuterBarLength = DimResolve.resolve(CONFIRMED.protectorOuterBarLength, null);
+  const dWeldSpacing = DimResolve.resolve(CONFIRMED.protectorWeldSpacing, null);
   const dGeometryUniform = DimResolve.resolve(CONFIRMED.protectorGeometryUniform, null);
+  const dElevations = DimResolve.resolve(CONFIRMED.protectorElevations, null);
   const dBarDia = DimResolve.resolve(null, DRAFT.protectorBarDiameter);
-  const dCurveControlDistance = DimResolve.resolve(null, DRAFT.protectorCurveControlDistance);
   const dTiltAngle = DimResolve.resolve(null, DRAFT.protectorTiltAngle);
 
   const QUARTER_TURN = Math.PI / 2; // derived from quarter turn in plan
   const HALF = 0.5; // derived from symmetric half
-  const DEG_TO_RAD = Math.PI / 180; // derived from Math.PI
   const RAD_TO_DEG = 180 / Math.PI; // derived from degree conversion
-  const WELD_AZIMUTH_FROM_FORWARD_DEG = 60; // derived from weld points E and F on column circle
   const PLAN_FORWARD_MIN_Z_MM = 0; // derived from protector must sit forward of column centre
   const MIRROR_PLAN_TOLERANCE_MM = 1; // derived from port/starboard mirror check
   const WELD_POINT_TOLERANCE_MM = 2; // derived from column weld point identification
@@ -30,35 +32,35 @@ const MastHoopsModule = (() => {
   const COLUMN_INSIDE_TOLERANCE_MM = 0.01; // derived from weld-point radial comparison slack
   const EXPECTED_PROTECTOR_COUNT = 3; // derived from mastHoopCount confirmed value
   const BARS_PER_PROTECTOR = 4; // derived from centre stay plus three cross bar segments
-  const BOW_AXIS = Object.freeze({ x: 0, z: 1 }); // derived from +Z bow axis in plan
-  const ATHWART_AXIS = Object.freeze({ x: 1, z: 0 }); // derived from +X starboard axis in plan
-  const PORT_TANGENT_AXIS = Object.freeze({ x: -1, z: 0 }); // derived from port curve leaves D toward −X
+  const OUTER_BAR_LENGTH_TOLERANCE_MM = 20; // derived from measured outer bar length tolerance
+  const CURVE_SAMPLE_COUNT = 400; // derived from plan curve length integration resolution
+  const CURVE_HANDLE_MIN_MM = 20; // derived from shortest tangent handle that keeps a real tangent at C
+  const CURVE_HANDLE_MAX_MM = 700; // derived from tangent handle search span
+  const CURVE_SPREAD_MAX_MM = 1200; // derived from apex control offset search span
+  const CURVE_COARSE_STEP_MM = 10; // derived from curve fit coarse grid step
+  const CURVE_REFINE_START_MM = 5; // derived from curve fit refinement start step
+  const CURVE_REFINE_END_MM = 0.01; // derived from curve fit refinement end step
 
-  const buildDimMap = {
+  const dimMap = {
     protectorCentreStayLength: dStayLen,
+    protectorCrossBarStraightLength: dCrossStraight,
+    protectorOverallWidth: dOverallWidth,
+    protectorOuterBarLength: dOuterBarLength,
+    protectorWeldSpacing: dWeldSpacing,
+    protectorElevations: dElevations,
     protectorBarDiameter: dBarDia,
-    protectorCurveControlDistance: dCurveControlDistance,
     protectorTiltAngle: dTiltAngle,
   };
 
   const meta = {
-    ...ModuleMeta.fromDimMap(buildDimMap),
+    ...ModuleMeta.fromDimMap(dimMap),
     usedConstants: [
+      'columnDiameter',
       'mastHoopCount',
       'protectorDirection',
-      'protectorCrossBarStraightLength',
       'protectorGeometryUniform',
-      'protector1AboveGussetTop',
-      'collar1AboveProtector1',
-      'unusedBracketAboveCollar1',
-      'collar2AboveUnusedBracket',
-      'protector2AboveCollar2',
-      'bracketPair1AboveProtector2',
-      'collar3AboveBracketPair1',
-      'protector3AboveCollar3',
-      'bracketPair2AboveProtector3',
-      'collar4AboveBracketPair2',
-      ...Object.keys(buildDimMap),
+      'combinedCollarProtectorElevation',
+      ...Object.keys(dimMap),
     ],
   };
 
@@ -101,39 +103,6 @@ const MastHoopsModule = (() => {
   }
 
   /**
-   * @param {{ x: number, z: number }} v
-   * @returns {{ x: number, z: number }}
-   */
-  function normalizePlan(v) {
-    const len = Math.hypot(v.x, v.z);
-    if (len < 1e-9) return { x: 0, z: 0 };
-    return { x: v.x / len, z: v.z / len };
-  }
-
-  /**
-   * @param {{ x: number, z: number }} a
-   * @param {{ x: number, z: number }} b
-   * @returns {number} degrees
-   */
-  function planAngleDeg(a, b) {
-    const dot = a.x * b.x + a.z * b.z;
-    const cross = a.x * b.z - a.z * b.x;
-    return Math.abs(Math.atan2(cross, dot) * RAD_TO_DEG);
-  }
-
-  /**
-   * @param {number} azimuth rad
-   * @param {number} radiusMm
-   * @returns {{ x: number, z: number }}
-   */
-  function columnPointMm(azimuth, radiusMm) {
-    return {
-      x: radiusMm * Math.sin(azimuth),
-      z: radiusMm * Math.cos(azimuth),
-    };
-  }
-
-  /**
    * @param {{ x: number, z: number }} planPt mm
    * @param {number} yMm
    * @returns {THREE.Vector3}
@@ -152,33 +121,99 @@ const MastHoopsModule = (() => {
 
   /**
    * @param {{ x: number, z: number }} p0
-   * @param {{ x: number, z: number }} p1 control point
-   * @param {{ x: number, z: number }} p2
+   * @param {{ x: number, z: number }} p1 first control point
+   * @param {{ x: number, z: number }} p2 second control point
+   * @param {{ x: number, z: number }} p3
    * @param {number} t
    * @returns {{ x: number, z: number }}
    */
-  function sampleQuadraticPlan(p0, p1, p2, t) {
+  function sampleCubicPlan(p0, p1, p2, p3, t) {
     const u = 1 - t;
+    const a = u * u * u;
+    const b = 3 * u * u * t;
+    const c = 3 * u * t * t;
+    const d = t * t * t;
     return {
-      x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
-      z: u * u * p0.z + 2 * u * t * p1.z + t * t * p2.z,
+      x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+      z: a * p0.z + b * p1.z + c * p2.z + d * p3.z,
     };
   }
 
   /**
-   * Quadratic plan curve with one control point, constant elevation.
    * @param {{ x: number, z: number }} p0
    * @param {{ x: number, z: number }} p1
    * @param {{ x: number, z: number }} p2
-   * @param {number} yMm
-   * @returns {THREE.QuadraticBezierCurve3}
+   * @param {{ x: number, z: number }} p3
+   * @returns {{ lengthMm: number, maxXmm: number }}
    */
-  function buildQuadraticCurve3(p0, p1, p2, yMm) {
-    return new THREE.QuadraticBezierCurve3(
-      planToScene(p0, yMm),
-      planToScene(p1, yMm),
-      planToScene(p2, yMm)
-    );
+  function measureCubicPlan(p0, p1, p2, p3) {
+    let lengthMm = 0;
+    let maxXmm = p0.x;
+    let prev = p0;
+    for (let i = 1; i <= CURVE_SAMPLE_COUNT; i += 1) {
+      const pt = sampleCubicPlan(p0, p1, p2, p3, i / CURVE_SAMPLE_COUNT);
+      lengthMm += planDistanceMm(prev, pt);
+      if (pt.x > maxXmm) maxXmm = pt.x;
+      prev = pt;
+    }
+    return { lengthMm, maxXmm };
+  }
+
+  /**
+   * Solve the two curve control points so the outer bar matches the measured overall width and
+   * total length. The first control point stays on the straight bar axis, so the join at C has
+   * no corner.
+   * @param {{ x: number, z: number }} pointC
+   * @param {{ x: number, z: number }} pointE
+   * @param {number} straightLenMm
+   * @returns {{ control1: object, control2: object, widthMm: number, barLengthMm: number }}
+   */
+  function solveOuterBarCurve(pointC, pointE, straightLenMm) {
+    const midZ = (pointC.z + pointE.z) * HALF;
+    const targetWidth = dOverallWidth.value;
+    const targetBarLen = dOuterBarLength.value;
+    let best = null;
+
+    const evaluate = (handleMm, spreadMm) => {
+      const control1 = { x: pointC.x + handleMm, z: pointC.z };
+      const control2 = { x: pointC.x + handleMm + spreadMm, z: midZ };
+      const m = measureCubicPlan(pointC, control1, control2, pointE);
+      const widthMm = 2 * m.maxXmm;
+      const barLengthMm = straightLenMm + 2 * m.lengthMm;
+      const errWidth = (widthMm - targetWidth) / targetWidth;
+      const errLength = (barLengthMm - targetBarLen) / targetBarLen;
+      const cost = errWidth * errWidth + errLength * errLength;
+      if (best === null || cost < best.cost) {
+        best = { handleMm, spreadMm, cost, control1, control2, widthMm, barLengthMm };
+      }
+    };
+
+    for (let handleMm = CURVE_HANDLE_MIN_MM; handleMm <= CURVE_HANDLE_MAX_MM; handleMm += CURVE_COARSE_STEP_MM) {
+      for (let spreadMm = 0; spreadMm <= CURVE_SPREAD_MAX_MM; spreadMm += CURVE_COARSE_STEP_MM) {
+        evaluate(handleMm, spreadMm);
+      }
+    }
+
+    let step = CURVE_REFINE_START_MM;
+    while (step >= CURVE_REFINE_END_MM) {
+      let improved = true;
+      while (improved) {
+        const costBefore = best.cost;
+        const { handleMm, spreadMm } = best;
+        [
+          [handleMm + step, spreadMm],
+          [handleMm - step, spreadMm],
+          [handleMm, spreadMm + step],
+          [handleMm, spreadMm - step],
+        ].forEach(([h, s]) => {
+          if (h >= CURVE_HANDLE_MIN_MM && h <= CURVE_HANDLE_MAX_MM && s >= 0) evaluate(h, s);
+        });
+        improved = best.cost < costBefore;
+      }
+      step /= 2;
+    }
+
+    return best;
   }
 
   /**
@@ -211,7 +246,7 @@ const MastHoopsModule = (() => {
    * @returns {object}
    */
   function buildProtectorPlan(colRadiusMm) {
-    const weldAzRad = WELD_AZIMUTH_FROM_FORWARD_DEG * DEG_TO_RAD;
+    const weldHalfAngleRad = Math.asin((dWeldSpacing.value * HALF) / colRadiusMm);
     const straightHalf = dCrossStraight.value * HALF;
 
     const pointA = { x: 0, z: colRadiusMm };
@@ -219,14 +254,16 @@ const MastHoopsModule = (() => {
     const pointC = { x: straightHalf, z: pointB.z };
     const pointD = { x: -straightHalf, z: pointB.z };
     const pointE = {
-      x: colRadiusMm * Math.sin(weldAzRad),
-      z: colRadiusMm * Math.cos(weldAzRad),
+      x: colRadiusMm * Math.sin(weldHalfAngleRad),
+      z: colRadiusMm * Math.cos(weldHalfAngleRad),
     };
     const pointF = { x: -pointE.x, z: pointE.z };
 
-    const controlOffsetMm = dCurveControlDistance.value;
-    const stbdControl = { x: pointC.x + controlOffsetMm, z: pointC.z };
-    const portControl = { x: pointD.x - controlOffsetMm, z: pointD.z };
+    const fit = solveOuterBarCurve(pointC, pointE, dCrossStraight.value);
+    const stbdControl1 = fit.control1;
+    const stbdControl2 = fit.control2;
+    const portControl1 = { x: -stbdControl1.x, z: stbdControl1.z };
+    const portControl2 = { x: -stbdControl2.x, z: stbdControl2.z };
 
     return {
       pointA,
@@ -235,14 +272,13 @@ const MastHoopsModule = (() => {
       pointD,
       pointE,
       pointF,
-      stbdControl,
-      portControl,
-      stayRoot: pointA,
-      stayEnd: pointB,
-      straightPortEnd: pointD,
-      straightStbdEnd: pointC,
-      portWeld: pointF,
-      stbdWeld: pointE,
+      stbdControl1,
+      stbdControl2,
+      portControl1,
+      portControl2,
+      weldHalfAngleDeg: weldHalfAngleRad * RAD_TO_DEG,
+      fittedWidthMm: fit.widthMm,
+      fittedBarLengthMm: fit.barLengthMm,
       barDiameterMm: dBarDia.value,
     };
   }
@@ -255,15 +291,26 @@ const MastHoopsModule = (() => {
    */
   function buildProtectorAtElevation(plan, baseYmm) {
     const {
-      pointA, pointB, pointC, pointD, pointE, pointF, stbdControl, portControl,
+      pointC, pointD, pointE, pointF,
+      stbdControl1, stbdControl2, portControl1, portControl2,
     } = plan;
 
-    const portCurve = buildQuadraticCurve3(pointD, portControl, pointF, baseYmm);
+    const portCurve = new THREE.CubicBezierCurve3(
+      planToScene(pointD, baseYmm),
+      planToScene(portControl1, baseYmm),
+      planToScene(portControl2, baseYmm),
+      planToScene(pointF, baseYmm)
+    );
     const straightCurve = new THREE.LineCurve3(
       planToScene(pointD, baseYmm),
       planToScene(pointC, baseYmm)
     );
-    const stbdCurve = buildQuadraticCurve3(pointC, stbdControl, pointE, baseYmm);
+    const stbdCurve = new THREE.CubicBezierCurve3(
+      planToScene(pointC, baseYmm),
+      planToScene(stbdControl1, baseYmm),
+      planToScene(stbdControl2, baseYmm),
+      planToScene(pointE, baseYmm)
+    );
 
     const crossPath = new THREE.CurvePath();
     crossPath.add(portCurve);
@@ -273,8 +320,6 @@ const MastHoopsModule = (() => {
     return {
       ...plan,
       baseYmm,
-      portControl,
-      stbdControl,
       portCurve,
       straightCurve,
       stbdCurve,
@@ -299,7 +344,8 @@ const MastHoopsModule = (() => {
    */
   function validateProtectorUniformity(reference, candidate, protectorIndex) {
     const planKeys = [
-      'pointA', 'pointB', 'pointC', 'pointD', 'pointE', 'pointF', 'stbdControl', 'portControl',
+      'pointA', 'pointB', 'pointC', 'pointD', 'pointE', 'pointF',
+      'stbdControl1', 'stbdControl2', 'portControl1', 'portControl2',
     ];
     planKeys.forEach((key) => {
       if (!planPointsMatch(reference[key], candidate[key])) {
@@ -384,6 +430,7 @@ const MastHoopsModule = (() => {
    * @param {object} geom
    * @param {number} tubeRadius scene
    * @param {Array<'confirmed'|'draft'|null>} sources
+   * @returns {THREE.Mesh[]}
    */
   function addProtectorMeshes(grp, geom, tubeRadius, sources) {
     const beforeCount = countProtectorBars(grp);
@@ -397,9 +444,12 @@ const MastHoopsModule = (() => {
     stay.userData.partSection = 'round_bar';
     stay.userData.protectorRole = 'centre_stay';
     grp.add(stay);
-    addProtectorBar(grp, portCurve, tubeRadius, sources, 'port_curve');
-    addProtectorBar(grp, straightCurve, tubeRadius, sources, 'straight_cross');
-    addProtectorBar(grp, stbdCurve, tubeRadius, sources, 'starboard_curve');
+    const parts = [
+      stay,
+      addProtectorBar(grp, portCurve, tubeRadius, sources, 'port_curve'),
+      addProtectorBar(grp, straightCurve, tubeRadius, sources, 'straight_cross'),
+      addProtectorBar(grp, stbdCurve, tubeRadius, sources, 'starboard_curve'),
+    ];
 
     const barCount = countProtectorBars(grp) - beforeCount;
     if (barCount !== BARS_PER_PROTECTOR) {
@@ -407,6 +457,7 @@ const MastHoopsModule = (() => {
         `[mast_hoops] protector must have exactly ${BARS_PER_PROTECTOR} bars, got ${barCount}`
       );
     }
+    return parts;
   }
 
   /**
@@ -437,13 +488,28 @@ const MastHoopsModule = (() => {
       );
     });
     console.info(
-      `[mast_hoops] starboard curve control: `
-      + `x=${plan.stbdControl.x.toFixed(1)} z=${plan.stbdControl.z.toFixed(1)} mm (single control point)`
+      `[mast_hoops] derived weld azimuth: ${plan.weldHalfAngleDeg.toFixed(2)}° each side of the bow `
+      + `(chord ${dWeldSpacing.value} mm on column radius ${(dColDia.value * HALF).toFixed(1)} mm)`
     );
     console.info(
-      `[mast_hoops] port curve control: `
-      + `x=${plan.portControl.x.toFixed(1)} z=${plan.portControl.z.toFixed(1)} mm (single control point)`
+      `[mast_hoops] outer bar curve fit: achieved overall width ${plan.fittedWidthMm.toFixed(1)} mm `
+      + `(measured ${dOverallWidth.value} mm), achieved bar length ${plan.fittedBarLengthMm.toFixed(1)} mm `
+      + `(measured ${dOuterBarLength.value} mm), straight portion ${dCrossStraight.value} mm`
     );
+  }
+
+  /**
+   * @param {object} geom
+   */
+  function validateOuterBarFit(geom) {
+    const deltaLen = Math.abs(geom.crossBarLengthMm - dOuterBarLength.value);
+    if (deltaLen > OUTER_BAR_LENGTH_TOLERANCE_MM) {
+      console.error(
+        `[mast_hoops] outer bar swept length ${geom.crossBarLengthMm.toFixed(1)} mm is `
+        + `${deltaLen.toFixed(1)} mm from the measured ${dOuterBarLength.value} mm `
+        + `(tolerance ${OUTER_BAR_LENGTH_TOLERANCE_MM} mm)`
+      );
+    }
   }
 
   /**
@@ -455,7 +521,8 @@ const MastHoopsModule = (() => {
   function validateProtector(geom, colRadiusMm) {
     const {
       pointA, pointB, pointC, pointD, pointE, pointF,
-      portControl, stbdControl, crossPath, crossBarLengthMm, baseYmm, barDiameterMm,
+      portControl1, portControl2, stbdControl1, stbdControl2,
+      crossPath, crossBarLengthMm, baseYmm, barDiameterMm,
     } = geom;
 
     const weldPoints = [pointA, pointE, pointF];
@@ -511,8 +578,8 @@ const MastHoopsModule = (() => {
 
     for (let s = 0; s <= curveSteps; s += 1) {
       const t = s / curveSteps;
-      const portPt = sampleQuadraticPlan(pointD, portControl, pointF, t);
-      const stbdPt = sampleQuadraticPlan(pointC, stbdControl, pointE, t);
+      const portPt = sampleCubicPlan(pointD, portControl1, portControl2, pointF, t);
+      const stbdPt = sampleCubicPlan(pointC, stbdControl1, stbdControl2, pointE, t);
       const mirroredStbd = { x: -stbdPt.x, z: stbdPt.z };
       const dx = Math.abs(portPt.x - mirroredStbd.x);
       const dz = Math.abs(portPt.z - mirroredStbd.z);
@@ -525,6 +592,8 @@ const MastHoopsModule = (() => {
       }
     }
 
+    validateOuterBarFit(geom);
+
     return crossBarLengthMm;
   }
 
@@ -534,8 +603,8 @@ const MastHoopsModule = (() => {
   function build() {
     if (
       dColDia.value === null || dHoopCount.value === null || dDirection.value === null
-      || dStayLen.value === null || dCrossStraight.value === null || dGeometryUniform.value === null
-      || Object.values(buildDimMap).some((d) => d.value === null)
+      || dGeometryUniform.value === null
+      || Object.values(dimMap).some((d) => d.value === null)
     ) {
       return null;
     }
@@ -571,15 +640,10 @@ const MastHoopsModule = (() => {
       console.error(`[mast_hoops] mastHoopCount is ${dHoopCount.value}, expected ${EXPECTED_PROTECTOR_COUNT}`);
     }
 
-    const colRadius = dColDia.value / 2;
+    const colRadius = dColDia.value * HALF;
     const tubeR = scene(dBarDia.value / 2);
-    const sources = Object.values(buildDimMap).map((d) => d.source);
-    sources.push(
-      dDirection.source,
-      dStayLen.source,
-      dCrossStraight.source,
-      dGeometryUniform.source
-    );
+    const sources = Object.values(dimMap).map((d) => d.source);
+    sources.push(dDirection.source, dGeometryUniform.source);
 
     const plan = buildProtectorPlan(colRadius);
     logProtectorPlanPoints(plan);
@@ -599,7 +663,13 @@ const MastHoopsModule = (() => {
       } else {
         validateProtectorUniformity(referenceInstance, instance, idx + 1);
       }
-      addProtectorMeshes(grp, instance, tubeR, sources);
+      const parts = addProtectorMeshes(grp, instance, tubeR, sources);
+      if (AttachmentElevations.isCombinedElevation(yMm)) {
+        parts.forEach((part) => {
+          part.userData.combinedAssemblyElevationMm = yMm;
+          part.userData.combinedAssemblyMember = 'protector';
+        });
+      }
       builtCount += 1;
     });
 
@@ -609,10 +679,17 @@ const MastHoopsModule = (() => {
 
     if (derivedCrossLengthMm != null) {
       console.info(
-        `[mast_hoops] derived cross bar centreline length: ${derivedCrossLengthMm.toFixed(1)} mm `
-        + `(straight ${dCrossStraight.value} mm plus two swept curves to column wall)`
+        `[mast_hoops] outer bar swept centreline length: ${derivedCrossLengthMm.toFixed(1)} mm `
+        + `(straight ${dCrossStraight.value} mm plus two swept curves to the derived weld points)`
       );
     }
+
+    grp.userData.protectorReport = {
+      weldHalfAngleDeg: plan.weldHalfAngleDeg,
+      overallWidthMm: plan.fittedWidthMm,
+      outerBarLengthMm: derivedCrossLengthMm,
+      elevations,
+    };
 
     return grp;
   }

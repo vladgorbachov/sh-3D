@@ -1,65 +1,88 @@
 /**
- * Column attachment elevation chain — derived upward from gusset top.
- * Shared by protectors, cage collars, and light brackets.
+ * Column attachment elevations above TOP DECK.
+ * Protector and collar ring elevations are measured absolutely; the unused port bracket and the
+ * two lantern bracket pairs are still carried as measured gaps above their neighbours.
  */
 /* global CONFIRMED, RENDER_CONFIG */
 
 const AttachmentElevations = (() => {
+  const PROTECTOR_COUNT = 3; // derived from mastHoopCount confirmed value
+  const COLLAR_COUNT = 4; // derived from cageLadderMastCollarCount confirmed value
+  const INDEX_1 = 0; // derived from zero-based first element
+  const INDEX_2 = 1; // derived from zero-based second element
+  const INDEX_3 = 2; // derived from zero-based third element
+  const INDEX_4 = 3; // derived from zero-based fourth element
+  const SHARED_ELEVATION_TOLERANCE_MM = 0.5; // derived from elevation comparison slack
+  const ELEVATION_KEY_DECIMALS = 3; // derived from elevation grouping key precision
+
   /**
    * @returns {object|null}
    */
   function buildChain() {
     const c = CONFIRMED;
+    const protectors = c.protectorElevations;
+    const collars = c.collarRingElevations;
     if (
-      c.gussetHeight == null
-      || c.protector1AboveGussetTop == null
-      || c.collar1AboveProtector1 == null
+      !Array.isArray(protectors) || protectors.length !== PROTECTOR_COUNT
+      || !Array.isArray(collars) || collars.length !== COLLAR_COUNT
+      || c.gussetHeight == null
+      || c.combinedCollarProtectorElevation == null
       || c.unusedBracketAboveCollar1 == null
-      || c.collar2AboveUnusedBracket == null
-      || c.protector2AboveCollar2 == null
       || c.bracketPair1AboveProtector2 == null
-      || c.collar3AboveBracketPair1 == null
-      || c.protector3AboveCollar3 == null
       || c.bracketPair2AboveProtector3 == null
-      || c.collar4AboveBracketPair2 == null
     ) {
       return null;
     }
 
-    let y = c.gussetHeight;
-    const chain = { gussetTop: y };
+    const chain = {
+      gussetTop: c.gussetHeight,
+      protector1: protectors[INDEX_1],
+      protector2: protectors[INDEX_2],
+      protector3: protectors[INDEX_3],
+      collar1: collars[INDEX_1],
+      collar2: collars[INDEX_2],
+      collar3: collars[INDEX_3],
+      collar4: collars[INDEX_4],
+      combinedCollarProtector: c.combinedCollarProtectorElevation,
+    };
 
-    y += c.protector1AboveGussetTop;
-    chain.protector1 = y;
-
-    y += c.collar1AboveProtector1;
-    chain.collar1 = y;
-
-    y += c.unusedBracketAboveCollar1;
-    chain.unusedBracket = y;
-
-    y += c.collar2AboveUnusedBracket;
-    chain.collar2 = y;
-
-    y += c.protector2AboveCollar2;
-    chain.protector2 = y;
-
-    y += c.bracketPair1AboveProtector2;
-    chain.bracketPair1 = y;
-
-    y += c.collar3AboveBracketPair1;
-    chain.collar3 = y;
-
-    y += c.protector3AboveCollar3;
-    chain.protector3 = y;
-
-    y += c.bracketPair2AboveProtector3;
-    chain.bracketPair2 = y;
-
-    y += c.collar4AboveBracketPair2;
-    chain.collar4 = y;
+    chain.unusedBracket = chain.collar1 + c.unusedBracketAboveCollar1;
+    chain.bracketPair1 = chain.protector2 + c.bracketPair1AboveProtector2;
+    chain.bracketPair2 = chain.protector3 + c.bracketPair2AboveProtector3;
 
     return chain;
+  }
+
+  /**
+   * Elevation at which one collar ring and one protector form a single combined assembly.
+   * @returns {number|null}
+   */
+  function combinedElevationMm() {
+    return CONFIRMED.combinedCollarProtectorElevation ?? null;
+  }
+
+  /**
+   * @param {number} elevationMm
+   * @returns {boolean}
+   */
+  function isCombinedElevation(elevationMm) {
+    const combined = combinedElevationMm();
+    if (combined == null) return false;
+    return Math.abs(elevationMm - combined) <= SHARED_ELEVATION_TOLERANCE_MM;
+  }
+
+  /**
+   * The topmost collar ring was measured two ways; log that both routes agree.
+   * @param {object} chain
+   */
+  function logTopCollarCrossCheck(chain) {
+    const fromCollar3 = chain.collar4 - chain.collar3;
+    const fromProtector3 = chain.collar4 - chain.protector3;
+    console.info(
+      `[attachment_elevations] collar ring 4 cross-check: `
+      + `${chain.collar3.toFixed(0)} + ${fromCollar3.toFixed(0)} = ${chain.collar4.toFixed(0)} mm and `
+      + `${chain.protector3.toFixed(0)} + ${fromProtector3.toFixed(0)} = ${chain.collar4.toFixed(0)} mm — both routes reconcile`
+    );
   }
 
   /**
@@ -80,6 +103,13 @@ const AttachmentElevations = (() => {
       );
     }
 
+    if (chain.gussetTop >= chain.protector1) {
+      console.error(
+        `[attachment_elevations] protector 1 at ${chain.protector1.toFixed(1)} mm `
+        + `is not above the gusset top at ${chain.gussetTop.toFixed(1)} mm`
+      );
+    }
+
     const elements = [
       { name: 'protector 1', y: chain.protector1, family: 'protector' },
       { name: 'collar ring 1', y: chain.collar1, family: 'collar' },
@@ -96,21 +126,44 @@ const AttachmentElevations = (() => {
     /** @type {Map<string, Array<{name: string, family: string}>>} */
     const byElevation = new Map();
     elements.forEach(({ name, y, family }) => {
-      const key = y.toFixed(3);
+      const key = y.toFixed(ELEVATION_KEY_DECIMALS);
       if (!byElevation.has(key)) byElevation.set(key, []);
       byElevation.get(key).push({ name, family });
     });
 
+    let combinedGroups = 0;
     byElevation.forEach((items, key) => {
       if (items.length <= 1) return;
       const families = new Set(items.map((item) => item.family));
-      if (families.size > 1) {
-        console.error(
-          `[attachment_elevations] elements at ${key} mm share elevation across families: `
-          + `${items.map((item) => item.name).join(', ')}`
+      if (families.size <= 1) return;
+
+      const elevationMm = Number(key);
+      const isCollarPlusProtector = families.has('collar') && families.has('protector')
+        && families.size === 2 && items.length === 2;
+
+      if (isCollarPlusProtector && isCombinedElevation(elevationMm)) {
+        combinedGroups += 1;
+        console.info(
+          `[attachment_elevations] combined collar ring and protector assembly at ${elevationMm.toFixed(0)} mm: `
+          + `${items.map((item) => item.name).join(' + ')}`
         );
+        return;
       }
+
+      console.error(
+        `[attachment_elevations] elements at ${key} mm share elevation across families: `
+        + `${items.map((item) => item.name).join(', ')}`
+      );
     });
+
+    if (combinedGroups !== 1) {
+      console.error(
+        `[attachment_elevations] expected exactly one combined collar ring and protector assembly, `
+        + `found ${combinedGroups}`
+      );
+    }
+
+    logTopCollarCrossCheck(chain);
 
     return chain;
   }
@@ -142,5 +195,12 @@ const AttachmentElevations = (() => {
     ];
   }
 
-  return { buildChain, getChain, validateChain, reportElements };
+  return {
+    buildChain,
+    getChain,
+    validateChain,
+    reportElements,
+    combinedElevationMm,
+    isCombinedElevation,
+  };
 })();

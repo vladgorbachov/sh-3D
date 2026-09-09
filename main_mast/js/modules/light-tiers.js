@@ -2,7 +2,8 @@
  * Module: light_tiers — navigation lights per cable diagram E006580-079.
  * Five brackets from the shared elevation chain; eight lanterns on four active brackets.
  *
- * Lantern bracket: connected chain — angle → strap/returns → plates → lanterns + diagonal brace.
+ * Lantern bracket: connected chain — horizontal round tube → strap/returns → plates →
+ * lanterns + diagonal brace. The brace angle is derived from its measured length.
  */
 
 /* global THREE, CONFIRMED, DRAFT, UNITS, DimResolve, GeomBuild, ModuleMeta, RENDER_CONFIG, AttachmentElevations */
@@ -10,26 +11,27 @@
 const LightTiersModule = (() => {
   const dLanternDia = DimResolve.resolve(null, DRAFT.lanternBodyDia);
   const dLanternH = DimResolve.resolve(null, DRAFT.lanternBodyHeight);
-  const dAngleLeg = DimResolve.resolve(null, DRAFT.bracketAngleLegSize);
-  const dAngleT = DimResolve.resolve(null, DRAFT.bracketAngleThickness);
-  const dAngleLen = DimResolve.resolve(null, DRAFT.bracketAngleLength);
-  const dStrapT = DimResolve.resolve(null, DRAFT.bracketStrapThickness);
-  const dStrapH = DimResolve.resolve(null, DRAFT.bracketStrapHeight);
-  const dStrapReturn = DimResolve.resolve(null, DRAFT.bracketStrapReturnLength);
   const dPlateT = DimResolve.resolve(null, DRAFT.bracketPlateThickness);
-  const dBraceDia = DimResolve.resolve(null, DRAFT.bracketBraceTubeDiameter);
+  const dTubeLen = DimResolve.resolve(CONFIRMED.bracketAngleLength, null);
+  const dTubeDia = DimResolve.resolve(CONFIRMED.bracketMainTubeDiameter, null);
+  const dBraceLen = DimResolve.resolve(CONFIRMED.bracketBraceLength, null);
+  const dBraceDia = DimResolve.resolve(CONFIRMED.bracketBraceDiameter, null);
+  const dStrapTotalH = DimResolve.resolve(CONFIRMED.bracketStrapTotalHeight, null);
+  const dStrapAbove = DimResolve.resolve(CONFIRMED.bracketStrapAboveTube, null);
+  const dStrapBelow = DimResolve.resolve(CONFIRMED.bracketStrapBelowTube, null);
   const dStrapW = DimResolve.resolve(CONFIRMED.bracketStrapWidth, null);
+  const dStrapT = DimResolve.resolve(CONFIRMED.bracketStrapThickness, null);
+  const dStrapReturn = DimResolve.resolve(CONFIRMED.bracketStrapReturnLength, null);
   const dPlateSize = DimResolve.resolve(CONFIRMED.bracketPlateSize, null);
-  const dBraceAngle = DimResolve.resolve(CONFIRMED.bracketBraceAngle, null);
   const dUnusedMainDia = DimResolve.resolve(CONFIRMED.unusedBracketMainTubeDiameter, null);
   const dUnusedMainLen = DimResolve.resolve(CONFIRMED.unusedBracketMainTubeLength, null);
   const dUnusedCrossLen = DimResolve.resolve(CONFIRMED.unusedBracketCrossTubeLength, null);
-  const dUnusedBraceAngle = DimResolve.resolve(CONFIRMED.unusedBracketBraceAngle, null);
+  const dUnusedBraceLen = DimResolve.resolve(CONFIRMED.unusedBracketBraceLength, null);
+  const dUnusedBraceDia = DimResolve.resolve(CONFIRMED.unusedBracketBraceDiameter, null);
+  const dUnusedDiscDia = DimResolve.resolve(CONFIRMED.unusedBracketDiscDiameter, null);
+  const dUnusedDiscT = DimResolve.resolve(null, DRAFT.unusedBracketDiscThickness);
   const dUnusedBraceOrigin = DimResolve.resolve(CONFIRMED.unusedBracketBraceOrigin, null);
   const dUnusedDiscMounting = DimResolve.resolve(CONFIRMED.unusedBracketDiscMounting, null);
-  const dUnusedDiscDia = DimResolve.resolve(null, DRAFT.unusedBracketDiscDiameter);
-  const dUnusedDiscT = DimResolve.resolve(null, DRAFT.unusedBracketDiscThickness);
-  const dUnusedBraceDia = DimResolve.resolve(null, DRAFT.unusedBracketBraceTubeDiameter);
   const dColumnR = DimResolve.resolve(CONFIRMED.columnDiameter, null);
   const dForwardAngle = DimResolve.resolve(CONFIRMED.lightBracketForwardAngle, null);
   const dUnusedSide = DimResolve.resolve(CONFIRMED.unusedBracketSide, null);
@@ -38,6 +40,7 @@ const LightTiersModule = (() => {
   const EXPECTED_BRACKET_COUNT = 5; // derived from two pairs plus one unused port bracket
   const LANTERNS_PER_ACTIVE_BRACKET = 2; // derived from upper and lower mounting plates
   const DEG_TO_RAD = Math.PI / 180; // derived from Math.PI
+  const RAD_TO_DEG = 180 / Math.PI; // derived from degree conversion
   const NORMAL_UP_TOLERANCE_DEG = 1; // derived from horizontal plate tolerance
   const PLATE_XZ_TOLERANCE_MM = 1; // derived from shared plate centre check
   const MIRROR_X_TOLERANCE_MM = 1; // derived from port/starboard mirror check
@@ -46,6 +49,7 @@ const LightTiersModule = (() => {
   const CHAIN_TOUCH_TOLERANCE_MM = 1; // derived from connected bracket chain junction check
   const LANTERN_CONTACT_TOLERANCE_MM = 1; // derived from lantern base on plate check
   const OUTBOARD_REACH_TOLERANCE_MM = 1; // derived from plate further outboard than strap check
+  const STRAP_TOTAL_TOLERANCE_MM = 10; // derived from measured strap total height reconciliation
   const MAIN_TUBE_LEVEL_TOLERANCE_MM = 1; // derived from unused main tube level check
   const CROSS_TUBE_COINCIDE_TOLERANCE_MM = 2; // derived from unused T-junction check
   const DISC_SYMMETRY_TOLERANCE_MM = 1; // derived from unused disc spacing check
@@ -64,39 +68,41 @@ const LightTiersModule = (() => {
   const dimMap = {
     lanternBodyDia: dLanternDia,
     lanternBodyHeight: dLanternH,
-    bracketAngleLegSize: dAngleLeg,
-    bracketAngleThickness: dAngleT,
-    bracketAngleLength: dAngleLen,
-    bracketStrapThickness: dStrapT,
-    bracketStrapHeight: dStrapH,
-    bracketStrapReturnLength: dStrapReturn,
     bracketPlateThickness: dPlateT,
-    bracketBraceTubeDiameter: dBraceDia,
+    bracketAngleLength: dTubeLen,
+    bracketMainTubeDiameter: dTubeDia,
+    bracketBraceLength: dBraceLen,
+    bracketBraceDiameter: dBraceDia,
+    bracketStrapTotalHeight: dStrapTotalH,
+    bracketStrapAboveTube: dStrapAbove,
+    bracketStrapBelowTube: dStrapBelow,
+    bracketStrapWidth: dStrapW,
+    bracketStrapThickness: dStrapT,
+    bracketStrapReturnLength: dStrapReturn,
+    bracketPlateSize: dPlateSize,
   };
 
   const unusedDimMap = {
+    unusedBracketMainTubeDiameter: dUnusedMainDia,
+    unusedBracketMainTubeLength: dUnusedMainLen,
+    unusedBracketCrossTubeLength: dUnusedCrossLen,
+    unusedBracketBraceLength: dUnusedBraceLen,
+    unusedBracketBraceDiameter: dUnusedBraceDia,
     unusedBracketDiscDiameter: dUnusedDiscDia,
     unusedBracketDiscThickness: dUnusedDiscT,
-    unusedBracketBraceTubeDiameter: dUnusedBraceDia,
   };
 
   const meta = {
     ...ModuleMeta.fromDimMap({ ...dimMap, ...unusedDimMap }),
     usedConstants: [
+      'columnDiameter',
       'lightBracketForwardAngle',
       'unusedBracketSide',
-      'bracketStrapWidth',
-      'bracketPlateSize',
-      'bracketBraceAngle',
-      'unusedBracketMainTubeDiameter',
-      'unusedBracketMainTubeLength',
-      'unusedBracketCrossTubeLength',
-      'unusedBracketBraceAngle',
       'unusedBracketBraceOrigin',
       'unusedBracketDiscMounting',
+      'unusedBracketAboveCollar1',
       'bracketPair1AboveProtector2',
       'bracketPair2AboveProtector3',
-      'unusedBracketAboveCollar1',
       ...Object.keys(dimMap),
       ...Object.keys(unusedDimMap),
     ],
@@ -108,6 +114,24 @@ const LightTiersModule = (() => {
    */
   function scene(mmVal) {
     return mmVal * UNITS.MM_TO_SCENE;
+  }
+
+  /**
+   * Vertical drop of a diagonal brace of known length over a known horizontal run.
+   * @param {number} braceLenMm
+   * @param {number} runMm
+   * @param {string} label
+   * @returns {number}
+   */
+  function braceDropMm(braceLenMm, runMm, label) {
+    if (braceLenMm <= runMm) {
+      console.error(
+        `[light_tiers] ${label} length ${braceLenMm.toFixed(1)} mm does not exceed its `
+        + `horizontal run ${runMm.toFixed(1)} mm — no downward drop is possible`
+      );
+      return 0;
+    }
+    return Math.sqrt(braceLenMm * braceLenMm - runMm * runMm);
   }
 
   /**
@@ -141,21 +165,6 @@ const LightTiersModule = (() => {
   }
 
   /**
-   * @param {{ x: number, y: number, z: number }} baseMm
-   * @param {{ x: number, z: number }} outUnit
-   * @param {number} outboardMm
-   * @param {number} yMm
-   * @returns {{ x: number, y: number, z: number }}
-   */
-  function offsetOutboardMm(baseMm, outUnit, outboardMm, yMm) {
-    return {
-      x: baseMm.x + outUnit.x * outboardMm,
-      y: yMm,
-      z: baseMm.z + outUnit.z * outboardMm,
-    };
-  }
-
-  /**
    * @param {{ x: number, y: number, z: number }} a
    * @param {{ x: number, y: number, z: number }} b
    * @returns {number}
@@ -176,18 +185,19 @@ const LightTiersModule = (() => {
 
   /**
    * Chain points P1–P5 for one lantern bracket, built from column wall outward.
+   * The 210 mm above and 230 mm below are measured from the tube surface, not its axis.
    * @param {number} side +1 starboard, −1 port
    * @param {number} attachYmm bracket elevation at column wall
    * @returns {object}
    */
   function computeLanternBracketChain(side, attachYmm) {
     const out = outboardPlanUnit(side);
-    const wallR = dColumnR.value / 2;
+    const wallR = dColumnR.value * HALF;
+    const tubeR = dTubeDia.value * HALF;
     const wall = planPointMm(side, wallR, attachYmm);
-    const p1 = planPointMm(side, wallR + dAngleLen.value, attachYmm);
-    const halfStrapH = dStrapH.value * HALF;
-    const p2 = { x: p1.x, y: p1.y + halfStrapH, z: p1.z };
-    const p3 = { x: p1.x, y: p1.y - halfStrapH, z: p1.z };
+    const p1 = planPointMm(side, wallR + dTubeLen.value, attachYmm);
+    const p2 = { x: p1.x, y: p1.y + tubeR + dStrapAbove.value, z: p1.z };
+    const p3 = { x: p1.x, y: p1.y - tubeR - dStrapBelow.value, z: p1.z };
     const p4 = {
       x: p2.x + out.x * dStrapReturn.value,
       y: p2.y,
@@ -198,7 +208,7 @@ const LightTiersModule = (() => {
       y: p3.y,
       z: p3.z + out.z * dStrapReturn.value,
     };
-    return { wall, p1, p2, p3, p4, p5, out, side, attachYmm };
+    return { wall, p1, p2, p3, p4, p5, out, side, attachYmm, tubeR, strapTotalMm: p2.y - p3.y };
   }
 
   /**
@@ -236,46 +246,22 @@ const LightTiersModule = (() => {
   }
 
   /**
-   * L-profile angle extruded horizontally from column wall to P1.
+   * Horizontal round tube from the column wall out to the strap foot at P1.
    * @param {THREE.Group} grp
    * @param {{ x: number, y: number, z: number }} wallMm
    * @param {{ x: number, y: number, z: number }} strapFootMm
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
-  function addHorizontalAngleSection(grp, wallMm, strapFootMm, sources) {
-    const dx = strapFootMm.x - wallMm.x;
-    const dy = strapFootMm.y - wallMm.y;
-    const dz = strapFootMm.z - wallMm.z;
-    const lenMm = Math.hypot(dx, dy, dz);
-    const legScene = scene(dAngleLeg.value);
-    const thickScene = scene(dAngleT.value);
-    const lenScene = scene(lenMm);
-
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0);
-    shape.lineTo(legScene, 0);
-    shape.lineTo(legScene, -thickScene);
-    shape.lineTo(thickScene, -thickScene);
-    shape.lineTo(thickScene, -legScene);
-    shape.lineTo(0, -legScene);
-    shape.closePath();
-
-    const angle = GeomBuild.mesh(
-      new THREE.ExtrudeGeometry(shape, { depth: lenScene, bevelEnabled: false }),
+  function addHorizontalTube(grp, wallMm, strapFootMm, sources) {
+    const tube = GeomBuild.pipe(
+      toVec(wallMm),
+      toVec(strapFootMm),
+      scene(dTubeDia.value * HALF),
       sources
     );
-    angle.userData.partSection = 'L_profile';
-
-    const dir = new THREE.Vector3(dx, dy, dz).normalize();
-    const mid = toVec({
-      x: (wallMm.x + strapFootMm.x) * HALF,
-      y: (wallMm.y + strapFootMm.y) * HALF,
-      z: (wallMm.z + strapFootMm.z) * HALF,
-    });
-    angle.position.copy(mid);
-    angle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-    angle.translateZ(-lenScene * HALF);
-    grp.add(angle);
+    tube.userData.partSection = 'round_tube';
+    tube.userData.tubeRole = 'horizontal_main';
+    grp.add(tube);
   }
 
   /**
@@ -290,7 +276,7 @@ const LightTiersModule = (() => {
     const dy = endMm.y - startMm.y;
     const dz = endMm.z - startMm.z;
     const lenMm = Math.hypot(dx, dy, dz);
-    if (lenMm < 1e-6) {
+    if (lenMm < UNITS.GEOMETRY_EPSILON) {
       return;
     }
 
@@ -312,13 +298,13 @@ const LightTiersModule = (() => {
   }
 
   /**
-   * Parts 2–4: vertical strap at P1 plus upper and lower returns to P4 and P5.
+   * Vertical strap at P1 plus upper and lower returns to P4 and P5.
    * @param {THREE.Group} grp
    * @param {object} chain
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
   function addStrapAndReturnsChain(grp, chain, sources) {
-    const { p1, p2, p3, p4, p5 } = chain;
+    const { p2, p3, p4, p5 } = chain;
     addFlatBarSegment(grp, p3, p2, sources);
     addFlatBarSegment(grp, p2, p4, sources);
     addFlatBarSegment(grp, p3, p5, sources);
@@ -377,39 +363,28 @@ const LightTiersModule = (() => {
   }
 
   /**
-   * Diagonal round-tube brace from angle underside at P1 down and inboard to column wall.
+   * Diagonal round-tube brace from the tube underside at P1 down and inboard to the column wall.
+   * Its angle follows from the measured brace length over the measured horizontal run.
    * @param {THREE.Group} grp
    * @param {number} side
    * @param {object} chain
    * @param {Array<'confirmed'|'draft'|null>} sources
-   * @returns {{ upper: object, lower: object }}
+   * @returns {{ upper: object, lower: object, angleDeg: number }}
    */
   function addDiagonalBrace(grp, side, chain, sources) {
-    const { p1, out } = chain;
-    const braceAngleRad = dBraceAngle.value * DEG_TO_RAD;
-    const inboardReach = dAngleLen.value;
-    const dropMm = inboardReach * Math.tan(braceAngleRad);
-    const upper = {
-      x: p1.x,
-      y: p1.y - dAngleLeg.value,
-      z: p1.z,
-    };
-    const lower = {
-      x: p1.x - out.x * inboardReach,
-      y: upper.y - dropMm,
-      z: p1.z - out.z * inboardReach,
-    };
-    const wallTarget = planPointMm(side, dColumnR.value / 2, lower.y);
-    lower.x = wallTarget.x;
-    lower.z = wallTarget.z;
+    const { p1, tubeR } = chain;
+    const runMm = dTubeLen.value;
+    const dropMm = braceDropMm(dBraceLen.value, runMm, 'lantern bracket diagonal brace');
+    const upper = { x: p1.x, y: p1.y - tubeR, z: p1.z };
+    const lower = planPointMm(side, dColumnR.value * HALF, upper.y - dropMm);
 
     const brace = GeomBuild.pipe(toVec(upper), toVec(lower), scene(dBraceDia.value / 2), sources);
     brace.userData.partSection = 'round_tube';
     brace.userData.braceUpper = { ...upper };
     brace.userData.braceLower = { ...lower };
-    brace.userData.angleUnderside = { ...upper };
+    brace.userData.tubeUnderside = { ...upper };
     grp.add(brace);
-    return { upper, lower };
+    return { upper, lower, angleDeg: Math.atan2(dropMm, runMm) * RAD_TO_DEG };
   }
 
   /**
@@ -436,7 +411,7 @@ const LightTiersModule = (() => {
    * @returns {Array<{ label: string, gapMm: number }>}
    */
   function validateLanternBracketChain(chain, braceEnds) {
-    const { p1, p2, p3, p4, p5, out } = chain;
+    const { p1, p2, p3, p4, p5, out, tubeR } = chain;
     const upperPlateCentre = plateCenterOnReturnMm(p4);
     const lowerPlateCentre = plateCenterOnReturnMm(p5);
     const upperReturnTop = returnTopAtEndMm(p4);
@@ -463,17 +438,17 @@ const LightTiersModule = (() => {
     };
     const lanternUpperBase = { x: p4.x, y: upperPlateTop.y, z: p4.z };
     const lanternLowerBase = { x: p5.x, y: lowerPlateTop.y, z: p5.z };
-    const angleUnderside = { x: p1.x, y: p1.y - dAngleLeg.value, z: p1.z };
+    const tubeUnderside = { x: p1.x, y: p1.y - tubeR, z: p1.z };
 
     const junctions = [
-      checkChainJunction('angle end → vertical strap (P1)', p1, p1),
+      checkChainJunction('tube end → vertical strap (P1)', p1, p1),
       checkChainJunction('strap top → upper return (P2)', p2, p2),
       checkChainJunction('strap bottom → lower return (P3)', p3, p3),
       checkChainJunction('upper return end → upper plate bottom (P4)', upperReturnTop, upperPlateBottom),
       checkChainJunction('lower return end → lower plate bottom (P5)', lowerReturnTop, lowerPlateBottom),
       checkChainJunction('upper plate top → upper lantern base', upperPlateTop, lanternUpperBase),
       checkChainJunction('lower plate top → lower lantern base', lowerPlateTop, lanternLowerBase),
-      checkChainJunction('diagonal brace upper → angle underside at P1', braceEnds.upper, angleUnderside),
+      checkChainJunction('diagonal brace upper → tube underside at P1', braceEnds.upper, tubeUnderside),
     ];
 
     if (Math.abs(distance3Mm(p2, p4) - dStrapReturn.value) > CHAIN_TOUCH_TOLERANCE_MM) {
@@ -486,6 +461,15 @@ const LightTiersModule = (() => {
       console.error(
         `[light_tiers] lower return length ${distance3Mm(p3, p5).toFixed(1)} mm `
         + `does not match bracketStrapReturnLength ${dStrapReturn.value} mm`
+      );
+    }
+
+    const strapDelta = Math.abs(chain.strapTotalMm - dStrapTotalH.value);
+    if (strapDelta > STRAP_TOTAL_TOLERANCE_MM) {
+      console.error(
+        `[light_tiers] built strap total height ${chain.strapTotalMm.toFixed(1)} mm is `
+        + `${strapDelta.toFixed(1)} mm from the measured ${dStrapTotalH.value} mm `
+        + `(tolerance ${STRAP_TOTAL_TOLERANCE_MM} mm)`
       );
     }
 
@@ -510,10 +494,10 @@ const LightTiersModule = (() => {
     }
 
     const wallDist = Math.hypot(braceEnds.lower.x, braceEnds.lower.z);
-    if (Math.abs(wallDist - dColumnR.value / 2) > BRACE_WALL_TOLERANCE_MM) {
+    if (Math.abs(wallDist - dColumnR.value * HALF) > BRACE_WALL_TOLERANCE_MM) {
       console.error(
         `[light_tiers] diagonal brace lower end must touch column wall `
-        + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value / 2).toFixed(1)} mm)`
+        + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value * HALF).toFixed(1)} mm)`
       );
     }
     if (braceEnds.lower.y >= braceEnds.upper.y) {
@@ -525,8 +509,9 @@ const LightTiersModule = (() => {
 
   /**
    * @param {object} chain
+   * @param {{ angleDeg: number }} braceEnds
    */
-  function logLanternBracketChain(chain) {
+  function logLanternBracketChain(chain, braceEnds) {
     const rows = [
       ['P1', chain.p1],
       ['P2', chain.p2],
@@ -540,6 +525,15 @@ const LightTiersModule = (() => {
         + `X=${pt.x.toFixed(1)} Y=${pt.y.toFixed(1)} Z=${pt.z.toFixed(1)} mm`
       );
     });
+    console.info(
+      `[light_tiers] strap total height built ${chain.strapTotalMm.toFixed(2)} mm `
+      + `= ${dStrapAbove.value} above + ${dTubeDia.value.toFixed(2)} tube + ${dStrapBelow.value} below `
+      + `(measured ${dStrapTotalH.value} mm)`
+    );
+    console.info(
+      `[light_tiers] derived lantern bracket brace angle: ${braceEnds.angleDeg.toFixed(2)}° `
+      + `from horizontal (length ${dBraceLen.value} mm over run ${dTubeLen.value} mm)`
+    );
   }
 
   /**
@@ -564,7 +558,7 @@ const LightTiersModule = (() => {
     const chain = computeLanternBracketChain(side, attachYmm);
     const { wall, p1, p4, p5 } = chain;
 
-    addHorizontalAngleSection(grp, wall, p1, sources);
+    addHorizontalTube(grp, wall, p1, sources);
     addStrapAndReturnsChain(grp, chain, sources);
 
     const upperPlateCentre = plateCenterOnReturnMm(p4);
@@ -581,12 +575,13 @@ const LightTiersModule = (() => {
 
     if (side === STARBOARD_SIDE && !starboardChainLogged) {
       starboardChainLogged = true;
-      logLanternBracketChain(chain);
+      logLanternBracketChain(chain, braceEnds);
       logLanternBracketJunctions(junctions);
     }
 
     grp.userData.lanternBracketChain = chain;
     grp.userData.chainJunctions = junctions;
+    grp.userData.braceAngleDeg = braceEnds.angleDeg;
 
     return {
       group: grp,
@@ -604,7 +599,7 @@ const LightTiersModule = (() => {
   }
 
   /**
-   * Starboard lantern bracket — angle toward +X, rotated toward bow.
+   * Starboard lantern bracket — tube toward +X, rotated toward bow.
    * @param {number} attachYmm
    * @param {Array<'confirmed'|'draft'|null>} sources
    * @returns {{ group: THREE.Group, lanternCount: number, plateCentres: Array<object>, braceEnds: object|null }}
@@ -719,7 +714,7 @@ const LightTiersModule = (() => {
 
     const grp = new THREE.Group();
     grp.userData.bracketRole = 'unused';
-    const wallR = dColumnR.value / 2;
+    const wallR = dColumnR.value * HALF;
     const mainReach = wallR + dUnusedMainLen.value;
     const mainR = scene(dUnusedMainDia.value / 2);
     const crossR = scene(dUnusedMainDia.value / 2);
@@ -750,9 +745,9 @@ const LightTiersModule = (() => {
     addUnusedDisc(grp, upperDiscCentre, sources);
     addUnusedDisc(grp, lowerDiscCentre, sources);
 
-    const braceAngleRad = dUnusedBraceAngle.value * DEG_TO_RAD;
-    const inboardReach = dUnusedMainLen.value * HALF;
-    const dropMm = inboardReach * Math.tan(braceAngleRad);
+    const runMm = dUnusedMainLen.value * HALF;
+    const dropMm = braceDropMm(dUnusedBraceLen.value, runMm, 'unused bracket diagonal brace');
+    const braceAngleDeg = Math.atan2(dropMm, runMm) * RAD_TO_DEG;
     const braceOrigin = {
       x: mainMid.x,
       y: mainMid.y - dUnusedMainDia.value * HALF,
@@ -768,6 +763,7 @@ const LightTiersModule = (() => {
     brace.userData.braceOrigin = { ...braceOrigin };
     grp.add(brace);
 
+    grp.userData.braceAngleDeg = braceAngleDeg;
     grp.userData.unusedGeometry = {
       wall,
       outboardEnd,
@@ -779,6 +775,7 @@ const LightTiersModule = (() => {
       braceOrigin,
       braceUpper,
       braceLower,
+      braceAngleDeg,
       attachY: attachYmm,
       discMounting: END_FACE_DISC_MOUNTING,
     };
@@ -882,10 +879,10 @@ const LightTiersModule = (() => {
     });
 
     const wallDist = Math.hypot(braceLower.x, braceLower.z);
-    if (Math.abs(wallDist - dColumnR.value / 2) > BRACE_WALL_TOLERANCE_MM) {
+    if (Math.abs(wallDist - dColumnR.value * HALF) > BRACE_WALL_TOLERANCE_MM) {
       console.error(
         `[light_tiers] unused bracket brace lower end must touch column wall `
-        + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value / 2).toFixed(1)} mm)`
+        + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value * HALF).toFixed(1)} mm)`
       );
     }
     if (braceLower.y >= braceUpper.y) {
@@ -910,8 +907,9 @@ const LightTiersModule = (() => {
 
   /**
    * @param {{ upper: object, lower: object }} discCentres
+   * @param {number|null} braceAngleDeg
    */
-  function logUnusedDiscReport(discCentres) {
+  function logUnusedDiscReport(discCentres, braceAngleDeg) {
     if (!discCentres) return;
     console.info(
       `[light_tiers] unused ${dUnusedSide.value} upper disc centre: `
@@ -922,6 +920,12 @@ const LightTiersModule = (() => {
       + `X=${discCentres.lower.x.toFixed(1)} Y=${discCentres.lower.y.toFixed(1)} Z=${discCentres.lower.z.toFixed(1)} mm`
     );
     console.info('[light_tiers] unused bracket brace origin: main tube midpoint (not outboard end)');
+    if (braceAngleDeg != null) {
+      console.info(
+        `[light_tiers] derived unused bracket brace angle: ${braceAngleDeg.toFixed(2)}° from horizontal `
+        + `(length ${dUnusedBraceLen.value} mm over run ${(dUnusedMainLen.value * HALF).toFixed(1)} mm)`
+      );
+    }
   }
 
   /**
@@ -1003,10 +1007,10 @@ const LightTiersModule = (() => {
       });
       if (braceLower && braceUpper) {
         const wallDist = Math.hypot(braceLower.x, braceLower.z);
-        if (Math.abs(wallDist - dColumnR.value / 2) > BRACE_WALL_TOLERANCE_MM) {
+        if (Math.abs(wallDist - dColumnR.value * HALF) > BRACE_WALL_TOLERANCE_MM) {
           console.error(
             `[light_tiers] diagonal brace lower end must touch column wall `
-            + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value / 2).toFixed(1)} mm)`
+            + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value * HALF).toFixed(1)} mm)`
           );
         }
         if (braceLower.y >= braceUpper.y) {
@@ -1073,15 +1077,11 @@ const LightTiersModule = (() => {
   function build() {
     const required = Object.values(dimMap);
     const requiredUnused = Object.values(unusedDimMap);
-    const requiredConfirmed = [
-      dStrapW, dPlateSize, dBraceAngle,
-      dUnusedMainDia, dUnusedMainLen, dUnusedCrossLen, dUnusedBraceAngle, dUnusedBraceOrigin,
-      dUnusedDiscMounting,
-    ];
     if (
       required.some((d) => d.value === null)
       || requiredUnused.some((d) => d.value === null)
-      || requiredConfirmed.some((d) => d.value === null)
+      || dUnusedBraceOrigin.value === null
+      || dUnusedDiscMounting.value === null
       || dColumnR.value === null
       || dForwardAngle.value === null
       || dUnusedSide.value === null
@@ -1099,13 +1099,6 @@ const LightTiersModule = (() => {
     sources.push(
       dForwardAngle.source,
       dUnusedSide.source,
-      dStrapW.source,
-      dPlateSize.source,
-      dBraceAngle.source,
-      dUnusedMainDia.source,
-      dUnusedMainLen.source,
-      dUnusedCrossLen.source,
-      dUnusedBraceAngle.source,
       dUnusedBraceOrigin.source,
       dUnusedDiscMounting.source
     );
@@ -1118,6 +1111,8 @@ const LightTiersModule = (() => {
     const plateCentreReport = [];
     /** @type {{ upper: object, lower: object }|null} */
     let unusedDiscCentres = null;
+    /** @type {number|null} */
+    let unusedBraceAngleDeg = null;
 
     const placements = [
       { label: 'starboard pair 1', build: buildBracketStarboard, y: chain.bracketPair1 },
@@ -1127,10 +1122,11 @@ const LightTiersModule = (() => {
       { label: 'unused port', build: buildBracketUnused, y: chain.unusedBracket },
     ];
 
-    placements.forEach(({ label, build, y }) => {
+    placements.forEach(({ label, build: buildOne, y }) => {
       if (GeomBuild.skipAboveLimitMm(y)) return;
-      const built = build(y, sources);
+      const built = buildOne(y, sources);
       built.group.userData.bracketLabel = label;
+      built.group.userData.attachElevationMm = y;
       grp.add(built.group);
       lanternCount += built.lanternCount;
       builtBracketCount += 1;
@@ -1143,12 +1139,13 @@ const LightTiersModule = (() => {
       });
       if (built.discCentres) {
         unusedDiscCentres = built.discCentres;
+        unusedBraceAngleDeg = built.group.userData.braceAngleDeg ?? null;
       }
     });
 
     validateBuiltBrackets(grp, plateCentreReport);
     logPlateCentreReport(plateCentreReport);
-    logUnusedDiscReport(unusedDiscCentres);
+    logUnusedDiscReport(unusedDiscCentres, unusedBraceAngleDeg);
     logCrossSectionTypes(grp);
     grp.userData.plateCentreReport = plateCentreReport;
 

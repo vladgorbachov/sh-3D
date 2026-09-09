@@ -3,26 +3,60 @@
  * All values in millimetres.
  */
 const CONFIRMED = (() => {
-  const GUSSET_BASE_LENGTH = 900; // src: field measurement
-  const GUSSET_SLOPE_LENGTH = 2200; // src: field measurement
+  const COLUMN_CIRCUMFERENCE = 1660; // src: field measurement 2026-09-09 — tape around the column
+  const COLUMN_DIAMETER = COLUMN_CIRCUMFERENCE / Math.PI; // derived from columnCircumference
+  const COLLAR_PIN_LENGTH = 160; // src: field measurement 2026-09-09 — column surface to collar ring
+  const CAGE_DIAMETER = 710; // src: field measurement 2026-09-09 — cage hoop circle at the ladder
 
   return {
+    // --- column ---
+    // src: field measurement 2026-09-09 — tape around the column
+    columnCircumference: COLUMN_CIRCUMFERENCE,
+    // derived from columnCircumference — the circumference is the measured value, the diameter is not
+    columnDiameter: COLUMN_DIAMETER,
     // src: field measurement
-    columnDiameter: 500,
     columnHeightToPlatform: 7000,
-    gussetBaseLength: GUSSET_BASE_LENGTH,
-    gussetSlopeLength: GUSSET_SLOPE_LENGTH,
-    // derived from field measurements
-    gussetHeight: Math.sqrt(
-      GUSSET_SLOPE_LENGTH * GUSSET_SLOPE_LENGTH - GUSSET_BASE_LENGTH * GUSSET_BASE_LENGTH
-    ),
+
+    // --- base_cone ---
+    // src: field measurement — gusset base along the deck
+    gussetBaseLength: 900,
+    // src: field measurement — gusset sloping edge
+    gussetSlopeLength: 2200,
+    // src: field measurement 2026-09-09 — vertical height at the column.
+    //      The earlier derivation sqrt(2200^2 - 900^2) gave 2007.5 mm; the measured value is
+    //      1980 mm, a difference of 27.5 mm. The measurement governs.
+    gussetHeight: 1980,
+    // src: field measurement 2026-09-09 — flange plate on the gusset sloping edge,
+    //      full length, T section
+    gussetTopFlangeWidth: 100,
     // src: field measurement — gusset group rotation from centreline, degrees
     baseGussetAngularOffset: 45,
     // src: field measurement — U-rung steps on column in bow sector at base
     baseStepRungCount: 4,
     // src: field measurement — bow sector location of base steps relative to centreline
     baseStepSector: 'bow',
+    // src: field measurement 2026-09-09 — above TOP DECK, bottom to top; spacing is not uniform
+    baseStepElevations: [340, 680, 1020, 1380],
+    // src: field measurement 2026-09-09 — step width across
+    baseStepWidth: 320,
+    // src: field measurement 2026-09-09 — column surface to the step
+    baseStepReach: 200,
+    // src: field measurement 2026-09-09 — downward bend at the free end
+    baseStepEndDrop: 30,
+
+    // --- platform ---
+    // src: field measurement
     platformWidthAthwart: 8000,
+    // src: field measurement — oval hatch in deck, major axis
+    platformHatchMajorAxis: 700,
+    // src: field measurement 2026-09-09 — sloping edge of the octagon, each side
+    platformOctagonDiagonalEdge: 2600,
+    // src: field measurement 2026-09-09 — short flat edge at the bow
+    platformOctagonBowFlat: 300,
+    // src: field measurement 2026-09-09 — outboard wing extension
+    platformWingProjection: 1000,
+
+    // --- cage_ladder ---
     // src: field measurement — cage ends below platform deck underside gap
     cageLadderTopGapBelowDeck: 500,
     // src: field measurement — cage in aft sector between base gussets
@@ -43,40 +77,24 @@ const CONFIRMED = (() => {
     cageCollarSpokeCount: 6,
     // src: field measurement — straight brackets from cage to column
     cageLadderMastBracketCount: 2,
-    // src: field measurement — hoops on column only, purpose not established
-    mastHoopCount: 3,
-    // src: field measurement — protectors project forward, toward the bow
-    mastHoopDirection: 'bow',
-    // src: field measurement — straight portion of the cross bar, centred on the stay
-    protectorCrossBarStraightLength: 700,
-    // src: field measurement — the centre stay points straight forward
-    protectorDirection: 'bow',
-    // src: field measurement — all three protectors share identical geometry; they differ only in elevation
-    protectorGeometryUniform: true,
-    // src: field measurement — vertical gap from gusset top to 1st protector
-    protector1AboveGussetTop: 200,
-    // src: field measurement — vertical gap from protector 1 to collar ring 1
-    collar1AboveProtector1: 300,
-    // src: field measurement — vertical gap from collar ring 1 to unused port bracket
-    unusedBracketAboveCollar1: 300,
-    // src: field measurement — vertical gap from unused bracket to collar ring 2
-    collar2AboveUnusedBracket: 1300,
-    // src: field measurement — vertical gap from collar ring 2 to protector 2
-    protector2AboveCollar2: 50,
-    // src: field measurement — vertical gap from protector 2 to light bracket pair 1
-    bracketPair1AboveProtector2: 30,
-    // src: field measurement — vertical gap from bracket pair 1 to collar ring 3
-    collar3AboveBracketPair1: 900,
-    // src: field measurement — vertical gap from collar ring 3 to protector 3
-    protector3AboveCollar3: 200,
-    // src: field measurement — vertical gap from protector 3 to light bracket pair 2
-    bracketPair2AboveProtector3: 200,
-    // src: field measurement — vertical gap from bracket pair 2 to collar ring 4
-    collar4AboveBracketPair2: 800,
     // src: field measurement — steel plates connecting the collar rings to the ladder stiles
     cageLadderConnectingPlateThickness: 30,
-    // src: field measurement — steel strap from the aft end of a cage hoop arc forward to the ladder stile
-    cageHoopStrapLength: 100,
+    // src: field measurement 2026-09-09 — column surface to collar ring
+    collarPinLength: COLLAR_PIN_LENGTH,
+    // derived from collarPinLength — the pin spans column surface to ring centreline
+    cageCollarSpokeLength: COLLAR_PIN_LENGTH,
+    // derived from columnDiameter and collarPinLength
+    cageCollarRingDiameter: COLUMN_DIAMETER + 2 * COLLAR_PIN_LENGTH,
+    // src: field measurement 2026-09-09 — cage hoop circle at the ladder
+    cageDiameter: CAGE_DIAMETER,
+    // derived from cageDiameter
+    cageHoopArcRadius: CAGE_DIAMETER / 2,
+    // src: field measurement 2026-09-09 — horizontal strap from the hoop arc end forward
+    //      to the ladder stile
+    cageHoopStrapLength: 170,
+    // src: field measurement 2026-09-09 — arc gaps between vertical strips, measured from one
+    //      arc end to the other; the 320 mm gaps are the ones adjacent to the ladder
+    cageStripSpacings: [320, 210, 210, 210, 210, 320],
     // src: field measurement — vertical gap from cage collar ring 1 to cage hoop 1
     cageHoop1AboveCollar1: 50,
     // src: field measurement — vertical gap from cage hoop 1 to cage hoop 2
@@ -85,34 +103,115 @@ const CONFIRMED = (() => {
     cageHoop3AboveCollar3: 300,
     // src: field measurement — vertical gap from platform hatch reference down to cage hoop 4
     cageHoop4BelowPlatformHatch: 200,
-    // src: field measurement — side of the additional bracket with no lanterns fitted
-    unusedBracketSide: 'port',
+
+    // --- mast_hoops (protectors) ---
+    // src: field measurement — hoops on column only, purpose not established
+    mastHoopCount: 3,
+    // src: field measurement — protectors project forward, toward the bow
+    mastHoopDirection: 'bow',
+    // src: field measurement — the centre stay points straight forward
+    protectorDirection: 'bow',
+    // src: field measurement — all three protectors share identical geometry; they differ only in elevation
+    protectorGeometryUniform: true,
+    // src: field measurement 2026-09-09 — column to the cross bar, pointing forward
+    protectorCentreStayLength: 600,
+    // src: field measurement — straight portion of the cross bar, centred on the stay
+    protectorCrossBarStraightLength: 700,
+    // src: field measurement 2026-09-09 — across the widest points
+    protectorOverallWidth: 1150,
+    // src: field measurement 2026-09-09 — total length of the outer bar
+    protectorOuterBarLength: 2600,
+    // src: field measurement 2026-09-09 — chord between the two weld points on the column
+    protectorWeldSpacing: 400,
+
+    // --- light_tiers ---
     // src: field measurement — bracket rotation from the athwartships axis toward the bow, degrees
     lightBracketForwardAngle: 35,
-    // src: field measurement — vertical flat strap width, 30-40 mm
-    bracketStrapWidth: 35,
-    // src: field measurement — square lantern plate side
-    bracketPlateSize: 100,
-    // src: field measurement — diagonal brace angle to the horizontal angle section, degrees
-    bracketBraceAngle: 45,
-    // src: field measurement — main horizontal tube outside diameter on unused port bracket
-    unusedBracketMainTubeDiameter: 50,
-    // src: field measurement — column wall to cross tube on unused port bracket
-    unusedBracketMainTubeLength: 1000,
-    // src: field measurement — vertical cross tube, welded at midpoint on unused port bracket
-    unusedBracketCrossTubeLength: 300,
-    // src: field measurement — diagonal brace angle, downward to column on unused port bracket
-    unusedBracketBraceAngle: 45,
+    // src: field measurement 2026-09-09 — column to the vertical strap
+    bracketAngleLength: 380,
+    // src: field measurement 2026-09-09 — tape around the horizontal round tube
+    bracketMainTubeCircumference: 260,
+    // derived from bracketMainTubeCircumference
+    bracketMainTubeDiameter: 260 / Math.PI,
+    // src: field measurement 2026-09-09 — diagonal tube from the column
+    bracketBraceLength: 450,
+    // src: field measurement 2026-09-09 — tape around the diagonal brace tube
+    bracketBraceCircumference: 150,
+    // derived from bracketBraceCircumference
+    bracketBraceDiameter: 150 / Math.PI,
+    // src: field measurement 2026-09-09 — full vertical height of the flat strap
+    bracketStrapTotalHeight: 520,
+    // src: field measurement 2026-09-09 — strap height above the horizontal tube surface
+    bracketStrapAboveTube: 210,
+    // src: field measurement 2026-09-09 — strap height below the horizontal tube surface
+    bracketStrapBelowTube: 230,
+    // src: field measurement 2026-09-09 — vertical flat strap width
+    bracketStrapWidth: 60,
+    // src: field measurement 2026-09-09 — vertical flat strap thickness
+    bracketStrapThickness: 15,
+    // src: field measurement 2026-09-09 — horizontal return at each end of the strap
+    bracketStrapReturnLength: 140,
+    // src: field measurement 2026-09-09 — square lantern plate side
+    bracketPlateSize: 160,
+    // src: field measurement — side of the additional bracket with no lanterns fitted
+    unusedBracketSide: 'port',
+    // src: field measurement 2026-09-09 — tape around the main horizontal tube
+    unusedBracketMainTubeCircumference: 260,
+    // derived from unusedBracketMainTubeCircumference
+    unusedBracketMainTubeDiameter: 260 / Math.PI,
+    // src: field measurement 2026-09-09 — column wall to cross tube
+    unusedBracketMainTubeLength: 650,
+    // src: field measurement 2026-09-09 — vertical tube at the outboard end
+    unusedBracketCrossTubeLength: 280,
+    // src: field measurement 2026-09-09 — diagonal support tube
+    unusedBracketBraceLength: 460,
+    // src: field measurement 2026-09-09 — tape around the diagonal support tube
+    unusedBracketBraceCircumference: 150,
+    // derived from unusedBracketBraceCircumference
+    unusedBracketBraceDiameter: 150 / Math.PI,
+    // src: field measurement 2026-09-09 — steel disc at each cross tube end
+    unusedBracketDiscDiameter: 180,
     // src: field measurement — brace starts at the midpoint of the main tube, not at its outboard end
     unusedBracketBraceOrigin: 'main_tube_midpoint',
     // src: field measurement — discs cap the cross tube ends; the tube does not pass through them
     unusedBracketDiscMounting: 'end_face',
-    // src: field measurement — oval hatch in deck, major axis
-    platformHatchMajorAxis: 700,
+
+    // --- column attachment elevations, above TOP DECK ---
+    // src: field measurement 2026-09-09 — above TOP DECK
+    protectorElevations: [2000, 3200, 4200],
+    // src: field measurement 2026-09-09 — above TOP DECK
+    collarRingElevations: [2200, 3200, 4100, 5100],
+    // src: field measurement 2026-09-09 — collar ring and protector form a single combined
+    //      assembly at this elevation
+    combinedCollarProtectorElevation: 3200,
+    // src: field measurement — vertical gap from collar ring 1 to unused port bracket
+    unusedBracketAboveCollar1: 300,
+    // src: field measurement — vertical gap from protector 2 to light bracket pair 1
+    bracketPair1AboveProtector2: 30,
+    // src: field measurement — vertical gap from protector 3 to light bracket pair 2
+    bracketPair2AboveProtector3: 200,
+
+    // --- cable_tray ---
+    // src: field measurement 2026-09-09 — deck to the bottom of the tray
+    cableTrayBottomElevation: 900,
+    // src: field measurement 2026-09-09 — tray width
+    cableTrayWidth: 250,
+    // src: field measurement 2026-09-09 — points straight to port, horizontal
+    cableTrayBracket1Length: 180,
+    // src: field measurement 2026-09-09 — rotated aft of bracket 1
+    cableTrayBracket2Length: 200,
+    // src: field measurement 2026-09-09 — degrees aft from athwartships
+    cableTrayBracket2AngleAft: 30,
+    // src: field measurement 2026-09-09 — the tray runs all the way up to the platform
+    cableTrayTopReference: 'platform',
+
+    // --- overall / equipment ---
     // src: field measurement — from TOP DECK (COMP BR DECK) to top of lattice frame,
     //      including column trunk and platform deck plate in the vertical span
     mastOverallHeight: 10000,
+    // src: field measurement
     sBandRadarHeightAboveDeck: 1900,
+    // src: field measurement
     xBandRadarHeightAboveDeck: 2100,
 
     // src: 20-000061-01, section A-A
