@@ -1,8 +1,8 @@
 /**
  * Module: cage_ladder — caged ladder on aft side; open-arc hoops and column collar rings.
  *
- * Load path (outward from column): column wall → spokes → collar ring → connecting plates
- * → ladder stiles → aft straps → cage hoop arc ends → open arc wrapping aft.
+ * Load path (outward from column): column wall → spokes → collar ring → ladder stiles
+ * → aft straps → cage hoop arc ends → open arc wrapping aft.
  */
 
 /* global THREE, CONFIRMED, DRAFT, UNITS, DimResolve, GeomBuild, ModuleMeta, RENDER_CONFIG, AttachmentElevations */
@@ -22,7 +22,7 @@ const CageLadderModule = (() => {
   const dCollarCount = DimResolve.resolve(CONFIRMED.cageLadderMastCollarCount, null);
   const dSpokeCount = DimResolve.resolve(CONFIRMED.cageCollarSpokeCount, null);
   const dBracketCount = DimResolve.resolve(CONFIRMED.cageLadderMastBracketCount, null);
-  const dPlateThick = DimResolve.resolve(CONFIRMED.cageLadderConnectingPlateThickness, null);
+  const dStileW = DimResolve.resolve(CONFIRMED.ladderStileWidth, null);
   const dStrapLen = DimResolve.resolve(CONFIRMED.cageHoopStrapLength, null);
   const dHoop1AboveCollar1 = DimResolve.resolve(CONFIRMED.cageHoop1AboveCollar1, null);
   const dHoop2AboveHoop1 = DimResolve.resolve(CONFIRMED.cageHoop2AboveHoop1, null);
@@ -31,15 +31,14 @@ const CageLadderModule = (() => {
 
   const dWidth = DimResolve.resolve(null, DRAFT.ladderWidth);
   const dRungSpace = DimResolve.resolve(null, DRAFT.ladderRungSpacing);
-  const dStileW = DimResolve.resolve(null, DRAFT.ladderStileWidth);
   const dStileT = DimResolve.resolve(null, DRAFT.ladderStileThickness);
   const dRungSize = DimResolve.resolve(null, DRAFT.ladderRungSize);
   const dWallGap = DimResolve.resolve(null, DRAFT.cageLadderWallGap);
-  const dCollarRingDia = DimResolve.resolve(null, DRAFT.cageCollarRingDiameter);
-  const dCollarSpokeLen = DimResolve.resolve(null, DRAFT.cageCollarSpokeLength);
-  const dPlateW = DimResolve.resolve(null, DRAFT.cageCollarConnectingPlateWidth);
-  const dPlateLen = DimResolve.resolve(null, DRAFT.cageCollarConnectingPlateLength);
-  const dArcRadius = DimResolve.resolve(null, DRAFT.cageHoopArcRadius);
+  const dCollarRingDia = DimResolve.resolve(CONFIRMED.cageCollarRingDiameter, null);
+  const dCollarSpokeLen = DimResolve.resolve(CONFIRMED.cageCollarSpokeLength, null);
+  const dCageDiameter = DimResolve.resolve(CONFIRMED.cageDiameter, null);
+  const dStripSpacings = DimResolve.resolve(CONFIRMED.cageStripSpacings, null);
+  const dArcRadius = DimResolve.resolve(CONFIRMED.cageHoopArcRadius, null);
   const dHoopW = DimResolve.resolve(null, DRAFT.cageLadderHoopStripWidth);
   const dHoopT = DimResolve.resolve(null, DRAFT.cageLadderHoopStripThickness);
   const dVerticalStripW = DimResolve.resolve(null, DRAFT.cageVerticalStripWidth);
@@ -65,6 +64,7 @@ const CageLadderModule = (() => {
   const ELEVATION_TOLERANCE_MM = 0.5; // derived from elevation comparison check
   const STRIP_HOOP_TOUCH_TOLERANCE_MM = 3; // derived from vertical strip to hoop arc weld check
   const STRIP_AZIMUTH_TOLERANCE_RAD = 0.02; // derived from vertical strip arc placement check
+  const CAGE_GAP_TOLERANCE_MM = 30; // derived from arc gap to ladder-plus-straps reconciliation check
 
   const buildDimMap = {
     ladderWidth: dWidth,
@@ -75,9 +75,10 @@ const CageLadderModule = (() => {
     cageLadderWallGap: dWallGap,
     cageCollarRingDiameter: dCollarRingDia,
     cageCollarSpokeLength: dCollarSpokeLen,
-    cageCollarConnectingPlateWidth: dPlateW,
-    cageCollarConnectingPlateLength: dPlateLen,
+    cageDiameter: dCageDiameter,
     cageHoopArcRadius: dArcRadius,
+    cageStripSpacings: dStripSpacings,
+    cageHoopStrapLength: dStrapLen,
     cageLadderHoopStripWidth: dHoopW,
     cageLadderHoopStripThickness: dHoopT,
     cageVerticalStripWidth: dVerticalStripW,
@@ -103,16 +104,13 @@ const CageLadderModule = (() => {
       'cageLadderMastCollarCount',
       'cageCollarSpokeCount',
       'cageLadderMastBracketCount',
-      'cageLadderConnectingPlateThickness',
-      'cageHoopStrapLength',
+      'ladderStileWidth',
       'cageHoop1AboveCollar1',
       'cageHoop2AboveHoop1',
       'cageHoop3AboveCollar3',
       'cageHoop4BelowPlatformHatch',
-      'collar1AboveProtector1',
-      'collar2AboveUnusedBracket',
-      'collar3AboveBracketPair1',
-      'collar4AboveBracketPair2',
+      'collarPinLength',
+      'collarRingElevations',
       ...Object.keys(buildDimMap),
     ],
   };
@@ -182,15 +180,15 @@ const CageLadderModule = (() => {
    * @param {number} colRadiusMm
    * @param {number} wallGapMm
    * @param {number} stileWidthMm
-   * @returns {{ ladderPlaneZ: number, stileAftZ: number, stileBowZ: number }}
+   * @returns {{ ladderPlaneXmm: number, stileAftX: number, stileBowX: number }}
    */
   function ladderLayoutMm(colRadiusMm, wallGapMm, stileWidthMm) {
-    const stileAftZ = -(colRadiusMm + wallGapMm);
-    const ladderPlaneZ = stileAftZ + stileWidthMm * HALF;
+    const stileAftX = -(colRadiusMm + wallGapMm);
+    const ladderPlaneXmm = stileAftX + stileWidthMm * HALF;
     return {
-      ladderPlaneZ,
-      stileAftZ,
-      stileBowZ: ladderPlaneZ + stileWidthMm * HALF,
+      ladderPlaneXmm,
+      stileAftX,
+      stileBowX: ladderPlaneXmm + stileWidthMm * HALF,
     };
   }
 
@@ -209,14 +207,14 @@ const CageLadderModule = (() => {
    * @param {number} colRadiusMm
    * @param {number} wallGapMm
    * @param {number} stileWidthMm
-   * @param {number} stileOuterXmm
+   * @param {number} stileOuterYmm
    * @returns {number}
    */
-  function priorCollarRingDiameterMm(colRadiusMm, wallGapMm, stileWidthMm, stileOuterXmm) {
+  function priorCollarRingDiameterMm(colRadiusMm, wallGapMm, stileWidthMm, stileOuterYmm) {
     const bowPointOffset = colRadiusMm + wallGapMm + stileWidthMm;
-    const ladderPlaneZOld = -(bowPointOffset + PRIOR_PLANE_INSET_MM);
-    const stileBowZOld = ladderPlaneZOld + stileWidthMm * HALF;
-    return 2 * Math.hypot(stileOuterXmm, stileBowZOld);
+    const ladderPlaneXOld = -(bowPointOffset + PRIOR_PLANE_INSET_MM);
+    const stileBowXOld = ladderPlaneXOld + stileWidthMm * HALF;
+    return 2 * Math.hypot(stileOuterYmm, stileBowXOld);
   }
 
   /**
@@ -244,40 +242,92 @@ const CageLadderModule = (() => {
   /**
    * @param {number} colRadiusMm
    * @param {number} azimuth rad
-   * @returns {{ x: number, z: number }}
+   * @returns {{ y: number, x: number }}
    */
   function pointOnColumn(colRadiusMm, azimuth) {
     return {
-      x: Math.sin(azimuth) * colRadiusMm,
-      z: -Math.cos(azimuth) * colRadiusMm,
+      y: Math.sin(azimuth) * colRadiusMm,
+      x: -Math.cos(azimuth) * colRadiusMm,
     };
   }
 
   /**
+   * The cage hoop circle is centred on the ladder, aft of the column, not on the column axis.
    * @param {number} radiusMm
-   * @param {number} azimuth rad
-   * @returns {{ x: number, z: number }}
+   * @param {number} azimuth rad, 0 = aft of the hoop centre, PI = forward toward the column
+   * @param {number} centreXmm hoop circle centre, Z from the column axis
+   * @returns {{ y: number, x: number }}
    */
-  function pointOnArcCircle(radiusMm, azimuth) {
-    return pointOnColumn(radiusMm, azimuth);
+  function pointOnArcCircle(radiusMm, azimuth, centreXmm) {
+    const p = pointOnColumn(radiusMm, azimuth);
+    return { y: p.y, x: p.x + centreXmm };
+  }
+
+  /**
+   * Cage hoop circle solved from the measured data.
+   *
+   * The strip spacing list consumes part of the measured circumference; what is left is the gap
+   * that faces the column. Joining the two resulting arc ends to the ladder stiles with the
+   * measured straps fixes the circle centre. Of the two roots only the aft one clears the column.
+   *
+   * @param {number} arcRadiusMm
+   * @param {number[]} spacingsMm
+   * @param {number} strapLengthMm
+   * @param {number} stileYmm
+   * @param {number} stileAftXmm
+   * @returns {{ centreXmm: number, circumferenceMm: number, wrappedArcMm: number, gapArcMm: number,
+   *            halfGapRad: number, azPort: number, azStbd: number,
+   *            portEnd: {y: number, x: number, az: number},
+   *            stbdEnd: {y: number, x: number, az: number} }|null}
+   */
+  function cageHoopCircleMm(arcRadiusMm, spacingsMm, strapLengthMm, stileYmm, stileAftXmm) {
+    const circumferenceMm = 2 * Math.PI * arcRadiusMm;
+    const wrappedArcMm = spacingsMm.reduce((sum, gap) => sum + gap, 0);
+    const gapArcMm = circumferenceMm - wrappedArcMm;
+    if (gapArcMm <= 0) return null;
+
+    const halfGapRad = (gapArcMm * HALF) / arcRadiusMm;
+    if (halfGapRad >= Math.PI) return null;
+
+    const endYmm = arcRadiusMm * Math.sin(halfGapRad);
+    const endXoffsetMm = arcRadiusMm * Math.cos(halfGapRad);
+    const inboardMm = endYmm - stileYmm;
+    const forwardSquaredMm = strapLengthMm * strapLengthMm - inboardMm * inboardMm;
+    if (forwardSquaredMm <= 0) return null;
+
+    const centreXmm = stileAftXmm - Math.sqrt(forwardSquaredMm) - endXoffsetMm;
+    const azPort = halfGapRad - Math.PI;
+    const azStbd = Math.PI - halfGapRad;
+
+    return {
+      centreXmm,
+      circumferenceMm,
+      wrappedArcMm,
+      gapArcMm,
+      halfGapRad,
+      azPort,
+      azStbd,
+      portEnd: { y: -endYmm, x: centreXmm + endXoffsetMm, az: azPort },
+      stbdEnd: { y: endYmm, x: centreXmm + endXoffsetMm, az: azStbd },
+    };
   }
 
   /**
    * Closed tube ring on column (collar rings only).
    * @param {THREE.Group} grp
-   * @param {number} yMm
+   * @param {number} zMm
    * @param {number} radiusMm
    * @param {number} tubeWidthScene
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
-  function addClosedCollarRing(grp, yMm, radiusMm, tubeWidthScene, sources) {
-    const y = scene(yMm);
+  function addClosedCollarRing(grp, zMm, radiusMm, tubeWidthScene, sources) {
+    const z = scene(zMm);
     const pts = [];
     const nSeg = RENDER_CONFIG.HOOP_CURVE_SEGMENTS;
     for (let j = 0; j <= nSeg; j += 1) {
       const angle = (2 * Math.PI * j) / nSeg;
       const p = pointOnColumn(radiusMm, angle);
-      pts.push(new THREE.Vector3(scene(p.x), y, scene(p.z)));
+      pts.push(new THREE.Vector3(scene(p.x), scene(p.y), z));
     }
     const curve = new THREE.CatmullRomCurve3(pts, true);
     const ringMesh = GeomBuild.mesh(
@@ -291,32 +341,30 @@ const CageLadderModule = (() => {
       sources
     );
     ringMesh.userData.partType = 'collar_ring';
-    ringMesh.userData.elevationMm = yMm;
+    ringMesh.userData.elevationMm = zMm;
     grp.add(ringMesh);
   }
 
   /**
-   * Open aft-wrapping cage hoop arc; gap faces the column/ladder at the bow.
+   * Open aft-wrapping cage hoop arc; the gap faces forward, toward the column and the ladder.
    * @param {THREE.Group} grp
-   * @param {number} yMm
+   * @param {number} zMm
    * @param {number} arcRadiusMm
-   * @param {number} arcEndZmm
+   * @param {object} circle from cageHoopCircleMm
    * @param {number} tubeWidthScene
    * @param {Array<'confirmed'|'draft'|null>} sources
-   * @returns {{ portEnd: {x:number,z:number,az:number}, stbdEnd: {x:number,z:number,az:number} }}
+   * @returns {{ portEnd: {y: number,x: number,az:number}, stbdEnd: {y: number,x: number,az:number} }}
    */
-  function addOpenCageHoopArc(grp, yMm, arcRadiusMm, arcEndZmm, tubeWidthScene, sources) {
-    const xEnd = Math.sqrt(arcRadiusMm * arcRadiusMm - arcEndZmm * arcEndZmm);
-    const azPort = Math.atan2(-xEnd, -arcEndZmm);
-    const azStbd = Math.atan2(xEnd, -arcEndZmm);
-    const y = scene(yMm);
+  function addOpenCageHoopArc(grp, zMm, arcRadiusMm, circle, tubeWidthScene, sources) {
+    const { azPort, azStbd, centreXmm } = circle;
+    const z = scene(zMm);
     const pts = [];
     const nSeg = RENDER_CONFIG.HOOP_CURVE_SEGMENTS;
     for (let j = 0; j <= nSeg; j += 1) {
       const t = j / nSeg;
       const az = azPort + t * (azStbd - azPort);
-      const p = pointOnArcCircle(arcRadiusMm, az);
-      pts.push(new THREE.Vector3(scene(p.x), y, scene(p.z)));
+      const p = pointOnArcCircle(arcRadiusMm, az, centreXmm);
+      pts.push(new THREE.Vector3(scene(p.x), scene(p.y), z));
     }
     const curve = new THREE.CatmullRomCurve3(pts, false);
     const arcMesh = GeomBuild.mesh(
@@ -330,39 +378,40 @@ const CageLadderModule = (() => {
       sources
     );
     arcMesh.userData.partType = 'cage_hoop_arc';
-    arcMesh.userData.hoopElevationMm = yMm;
+    arcMesh.userData.hoopElevationMm = zMm;
     arcMesh.userData.arcRadiusMm = arcRadiusMm;
-    arcMesh.userData.portArcEnd = { x: -xEnd, z: arcEndZmm, az: azPort };
-    arcMesh.userData.stbdArcEnd = { x: xEnd, z: arcEndZmm, az: azStbd };
+    arcMesh.userData.hoopCentreXmm = centreXmm;
+    arcMesh.userData.portArcEnd = { ...circle.portEnd };
+    arcMesh.userData.stbdArcEnd = { ...circle.stbdEnd };
     grp.add(arcMesh);
-    return {
-      portEnd: { x: -xEnd, z: arcEndZmm, az: azPort },
-      stbdEnd: { x: xEnd, z: arcEndZmm, az: azStbd },
-    };
+    return { portEnd: { ...circle.portEnd }, stbdEnd: { ...circle.stbdEnd } };
   }
 
   /**
-   * Evenly spaced azimuths along the open cage hoop arc (gap excluded).
+   * Strip azimuths from the measured arc gaps, walked from the port arc end.
+   * The final gap in the list closes onto the starboard arc end, so the list has one more entry
+   * than there are strips.
    * @param {number} arcRadiusMm
-   * @param {number} arcEndZmm
-   * @param {number} stripCount
-   * @returns {{ azimuths: number[], azPort: number, azStbd: number, arcMidAz: number }}
+   * @param {object} circle from cageHoopCircleMm
+   * @param {number[]} spacingsMm
+   * @returns {{ azimuths: number[], azPort: number, azStbd: number, arcMidAz: number,
+   *            closingErrorMm: number }}
    */
-  function computeVerticalStripAzimuths(arcRadiusMm, arcEndZmm, stripCount) {
-    const xEnd = Math.sqrt(arcRadiusMm * arcRadiusMm - arcEndZmm * arcEndZmm);
-    const azPort = Math.atan2(-xEnd, -arcEndZmm);
-    const azStbd = Math.atan2(xEnd, -arcEndZmm);
-    const arcSpan = azStbd - azPort;
-    const slotDenom = stripCount + 1;
+  function computeVerticalStripAzimuths(arcRadiusMm, circle, spacingsMm) {
+    const { azPort, azStbd } = circle;
     const azimuths = [];
-    for (let i = 0; i < stripCount; i += 1) {
-      azimuths.push(azPort + ((i + 1) / slotDenom) * arcSpan);
+    let walkedMm = 0;
+    for (let i = 0; i < spacingsMm.length - 1; i += 1) {
+      walkedMm += spacingsMm[i];
+      azimuths.push(azPort + walkedMm / arcRadiusMm);
     }
+    const closingMm = walkedMm + spacingsMm[spacingsMm.length - 1];
     return {
       azimuths,
       azPort,
       azStbd,
-      arcMidAz: azPort + arcSpan * HALF,
+      arcMidAz: azPort + (azStbd - azPort) * HALF,
+      closingErrorMm: Math.abs(closingMm - (azStbd - azPort) * arcRadiusMm),
     };
   }
 
@@ -370,38 +419,38 @@ const CageLadderModule = (() => {
    * Long flat vertical bar welded to the outside of each cage hoop arc crossing.
    * @param {THREE.Group} grp
    * @param {number} azimuth rad on aft arc
-   * @param {number} yBottomMm
-   * @param {number} yTopMm
+   * @param {number} zBottomMm
+   * @param {number} zTopMm
    * @param {number} arcRadiusMm hoop centreline radius
+   * @param {number} hoopCentreXmm
    * @param {number} hoopTubeWidthMm
    * @param {number} stripWidthScene
    * @param {number} stripThickScene
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
   function addCageVerticalStrip(
-    grp, azimuth, yBottomMm, yTopMm, arcRadiusMm, hoopTubeWidthMm,
+    grp, azimuth, zBottomMm, zTopMm, arcRadiusMm, hoopCentreXmm, hoopTubeWidthMm,
     stripWidthScene, stripThickScene, sources
   ) {
     const radialCentreMm = arcRadiusMm + hoopTubeWidthMm * HALF + dVerticalStripT.value * HALF;
-    const centre = pointOnArcCircle(radialCentreMm, azimuth);
-    const heightScene = scene(yTopMm - yBottomMm);
+    const centre = pointOnArcCircle(radialCentreMm, azimuth, hoopCentreXmm);
+    const heightScene = scene(zTopMm - zBottomMm);
     if (heightScene <= 0) return;
-    const tanX = -Math.sin(azimuth);
-    const tanZ = Math.cos(azimuth);
     const strip = GeomBuild.mesh(
-      new THREE.BoxGeometry(stripThickScene, heightScene, stripWidthScene),
+      new THREE.BoxGeometry(stripThickScene, stripWidthScene, heightScene),
       sources
     );
     strip.position.set(
       scene(centre.x),
-      scene(yBottomMm + (yTopMm - yBottomMm) * HALF),
-      scene(centre.z)
+      scene(centre.y),
+      scene(zBottomMm + (zTopMm - zBottomMm) * HALF)
     );
-    strip.rotation.y = Math.atan2(tanX, tanZ);
+    /* Strip width follows the hoop tangent; its thickness points radially outward. */
+    strip.rotation.z = Math.atan2(-Math.cos(azimuth), -Math.sin(azimuth));
     strip.userData.partType = 'cage_vertical_strip';
     strip.userData.azimuthRad = azimuth;
-    strip.userData.yBottomMm = yBottomMm;
-    strip.userData.yTopMm = yTopMm;
+    strip.userData.zBottomMm = zBottomMm;
+    strip.userData.zTopMm = zTopMm;
     grp.add(strip);
   }
 
@@ -412,17 +461,25 @@ const CageLadderModule = (() => {
     const {
       builtStripCount,
       stripAzimuths,
-      yBottomMm,
-      yTopMm,
+      zBottomMm,
+      zTopMm,
       hoopElevations,
       arcRadius,
-      arcEndZ,
+      hoopCentreX,
       azPort,
       azStbd,
       arcMidAz,
       hoopTubeWidth,
       expectedStripCount,
+      closingErrorMm,
     } = ctx;
+
+    if (closingErrorMm > STRIP_HOOP_TOUCH_TOLERANCE_MM) {
+      console.error(
+        `[cage_ladder] cageStripSpacings do not close onto the starboard arc end `
+        + `(${closingErrorMm.toFixed(1)} mm short or long)`
+      );
+    }
 
     if (builtStripCount !== expectedStripCount) {
       console.error(
@@ -433,20 +490,19 @@ const CageLadderModule = (() => {
 
     const lowestHoop = hoopElevations[0];
     const highestHoop = hoopElevations[hoopElevations.length - 1];
-    if (Math.abs(yBottomMm - lowestHoop) > ELEVATION_TOLERANCE_MM) {
+    if (Math.abs(zBottomMm - lowestHoop) > ELEVATION_TOLERANCE_MM) {
       console.error(
-        `[cage_ladder] vertical strip bottom ${yBottomMm.toFixed(1)} mm `
+        `[cage_ladder] vertical strip bottom ${zBottomMm.toFixed(1)} mm `
         + `≠ lowest cage hoop ${lowestHoop.toFixed(1)} mm`
       );
     }
-    if (Math.abs(yTopMm - highestHoop) > ELEVATION_TOLERANCE_MM) {
+    if (Math.abs(zTopMm - highestHoop) > ELEVATION_TOLERANCE_MM) {
       console.error(
-        `[cage_ladder] vertical strip top ${yTopMm.toFixed(1)} mm `
+        `[cage_ladder] vertical strip top ${zTopMm.toFixed(1)} mm `
         + `≠ highest cage hoop ${highestHoop.toFixed(1)} mm`
       );
     }
 
-    const xEnd = Math.sqrt(arcRadius * arcRadius - arcEndZ * arcEndZ);
     const radialCentre = arcRadius + hoopTubeWidth * HALF + dVerticalStripT.value * HALF;
     const midIndex = Math.floor(stripAzimuths.length * HALF);
     if (
@@ -466,17 +522,10 @@ const CageLadderModule = (() => {
           + `lies outside cage hoop arc [${azPort.toFixed(4)}, ${azStbd.toFixed(4)}]`
         );
       }
-      const arcPt = pointOnArcCircle(arcRadius, az);
-      if (arcPt.z > arcEndZ + STRIP_HOOP_TOUCH_TOLERANCE_MM && Math.abs(arcPt.x) < xEnd) {
-        console.error(
-          `[cage_ladder] vertical strip ${idx + 1} falls inside the arc gap facing the ladder`
-        );
-      }
-
       hoopElevations.forEach((hoopY, hoopIdx) => {
-        const hoopPt = pointOnArcCircle(arcRadius, az);
-        const stripPt = pointOnArcCircle(radialCentre, az);
-        const radialGap = Math.hypot(stripPt.x - hoopPt.x, stripPt.z - hoopPt.z);
+        const hoopPt = pointOnArcCircle(arcRadius, az, hoopCentreX);
+        const stripPt = pointOnArcCircle(radialCentre, az, hoopCentreX);
+        const radialGap = Math.hypot(stripPt.y - hoopPt.y, stripPt.x - hoopPt.x);
         const expectedGap = hoopTubeWidth * HALF + dVerticalStripT.value * HALF;
         if (Math.abs(radialGap - expectedGap) > STRIP_HOOP_TOUCH_TOLERANCE_MM) {
           console.error(
@@ -489,60 +538,65 @@ const CageLadderModule = (() => {
   }
 
   /**
-   * Flat horizontal strap from arc end to stile aft face, collinear with arc tangent.
+   * Vertical strap on edge from hoop arc end to stile aft face, collinear with arc tangent.
    * @param {THREE.Group} grp
-   * @param {number} yMm
-   * @param {{ x: number, z: number, az: number }} arcEnd
-   * @param {number} stileXmm
-   * @param {number} stileAftZmm
-   * @param {number} strapLengthMm
-   * @param {number} barWidthScene
-   * @param {number} barThickScene
+   * @param {number} zMm
+   * @param {{ y: number, x: number, az: number }} arcEnd
+   * @param {number} stileYmm
+   * @param {number} stileAftXmm
+   * @param {number} barWidthScene strap material width (vertical)
+   * @param {number} barThickScene strap material thickness (horizontal cross-strap)
    * @param {Array<'confirmed'|'draft'|null>} sources
    * @param {'port'|'starboard'} side
    */
   function addHoopStrap(
-    grp, yMm, arcEnd, stileXmm, stileAftZmm, barWidthScene, barThickScene, sources, side
+    grp, zMm, arcEnd, stileYmm, stileAftXmm, barWidthScene, barThickScene, sources, side
   ) {
-    const dirX = stileXmm - arcEnd.x;
-    const dirZ = stileAftZmm - arcEnd.z;
-    const len = Math.hypot(dirX, dirZ);
-    const midX = (arcEnd.x + stileXmm) * HALF;
-    const midZ = (arcEnd.z + stileAftZmm) * HALF;
-    const tanX = Math.cos(arcEnd.az);
-    const tanZ = Math.sin(arcEnd.az);
+    const dirStb = stileYmm - arcEnd.y;
+    const dirFwd = stileAftXmm - arcEnd.x;
+    const len = Math.hypot(dirStb, dirFwd);
+    const unitStb = dirStb / len;
+    const unitFwd = dirFwd / len;
+    const midStb = (arcEnd.y + stileYmm) * HALF;
+    const midFwd = (arcEnd.x + stileAftXmm) * HALF;
+    const tanStb = Math.cos(arcEnd.az);
+    const tanFwd = Math.sin(arcEnd.az);
     const strap = GeomBuild.mesh(
       new THREE.BoxGeometry(scene(len), barThickScene, barWidthScene),
       sources
     );
-    strap.position.set(scene(midX), scene(yMm), scene(midZ));
-    strap.rotation.y = Math.atan2(dirX, dirZ);
+    strap.position.set(scene(midFwd), scene(midStb), scene(zMm));
+    /* Strap stands on edge: its width is vertical, its length runs stile → hoop arc end. */
+    strap.rotation.z = Math.atan2(dirStb, dirFwd);
     strap.userData.partType = 'cage_hoop_strap';
-    strap.userData.hoopElevationMm = yMm;
+    strap.userData.hoopElevationMm = zMm;
     strap.userData.strapSide = side;
+    strap.userData.inboardFace = { x: stileAftXmm, y: stileYmm };
+    strap.userData.outboardFace = { x: arcEnd.x, y: arcEnd.y };
+    strap.userData.strapLengthMm = len;
     grp.add(strap);
-    return { lengthMm: len, dirX, dirZ, tanX, tanZ };
+    return { lengthMm: len, dirStb, dirFwd, tanStb, tanFwd, unitStb, unitFwd };
   }
 
   /**
    * Radial spokes from column surface to attachment collar ring centreline.
    * @param {THREE.Group} grp
-   * @param {number} yMm
+   * @param {number} zMm
    * @param {number} colRadiusMm
    * @param {number} collarRadiusMm
    * @param {number} spokeCount
    * @param {number} tubeRadius scene
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
-  function addCollarSpokes(grp, yMm, colRadiusMm, collarRadiusMm, spokeCount, tubeRadius, sources) {
-    const y = scene(yMm);
+  function addCollarSpokes(grp, zMm, colRadiusMm, collarRadiusMm, spokeCount, tubeRadius, sources) {
+    const z = scene(zMm);
     for (let i = 0; i < spokeCount; i += 1) {
       const az = (2 * Math.PI * i) / spokeCount;
       const inner = pointOnColumn(colRadiusMm, az);
       const outer = pointOnColumn(collarRadiusMm, az);
       const spoke = GeomBuild.pipe(
-        new THREE.Vector3(scene(inner.x), y, scene(inner.z)),
-        new THREE.Vector3(scene(outer.x), y, scene(outer.z)),
+        new THREE.Vector3(scene(inner.x), scene(inner.y), z),
+        new THREE.Vector3(scene(outer.x), scene(outer.y), z),
         tubeRadius,
         sources
       );
@@ -552,87 +606,44 @@ const CageLadderModule = (() => {
   }
 
   /**
-   * Horizontal connecting plate from collar ring outer edge to stile bow face.
-   * @param {THREE.Group} grp
-   * @param {number} yMm
-   * @param {number} collarOuterRadiusMm
-   * @param {number} stileXmm
-   * @param {number} stileBowZmm
-   * @param {number} plateThickMm
-   * @param {number} plateWidthMm
-   * @param {number} plateLengthMm
-   * @param {Array<'confirmed'|'draft'|null>} sources
-   * @returns {{ ringEdge: {x:number,z:number}, stileEdge: {x:number,z:number} }}
-   */
-  function addCollarConnectingPlate(
-    grp, yMm, collarOuterRadiusMm, stileXmm, stileBowZmm,
-    plateThickMm, plateWidthMm, plateLengthMm, sources
-  ) {
-    const az = Math.atan2(stileXmm, -stileBowZmm);
-    const ringEdge = pointOnColumn(collarOuterRadiusMm, az);
-    const dirX = stileXmm - ringEdge.x;
-    const dirZ = stileBowZmm - ringEdge.z;
-    const span = Math.hypot(dirX, dirZ);
-    const useLen = Math.min(plateLengthMm, span);
-    const midX = ringEdge.x + (dirX / span) * useLen * HALF;
-    const midZ = ringEdge.z + (dirZ / span) * useLen * HALF;
-    const plate = GeomBuild.mesh(
-      new THREE.BoxGeometry(
-        scene(useLen),
-        scene(plateThickMm),
-        scene(plateWidthMm)
-      ),
-      sources
-    );
-    plate.position.set(scene(midX), scene(yMm), scene(midZ));
-    plate.rotation.y = Math.atan2(dirX, dirZ);
-    plate.userData.partType = 'collar_connecting_plate';
-    grp.add(plate);
-    return {
-      ringEdge,
-      stileEdge: { x: stileXmm, z: stileBowZmm },
-    };
-  }
-
-  /**
    * @param {THREE.Group} grp
    * @param {number} xMm stile centre X
-   * @param {number} ladderPlaneZ mm
-   * @param {number} yBottomScene
-   * @param {number} yTopScene
+   * @param {number} ladderPlaneXmm mm
+   * @param {number} zBottomScene
+   * @param {number} zTopScene
    * @param {number} stileWidthScene
    * @param {number} stileThicknessScene
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
-  function addLadderStile(grp, xMm, ladderPlaneZ, yBottomScene, yTopScene, stileWidthScene, stileThicknessScene, sources) {
-    const h = yTopScene - yBottomScene;
+  function addLadderStile(grp, yMm, ladderPlaneXmm, zBottomScene, zTopScene, stileWidthScene, stileThicknessScene, sources) {
+    const h = zTopScene - zBottomScene;
     if (h <= 0) return;
     const stile = GeomBuild.mesh(
-      new THREE.BoxGeometry(stileThicknessScene, h, stileWidthScene),
+      new THREE.BoxGeometry(stileWidthScene, stileThicknessScene, h),
       sources
     );
-    stile.position.set(scene(xMm), yBottomScene + h / 2, scene(ladderPlaneZ));
+    stile.position.set(scene(ladderPlaneXmm), scene(yMm), zBottomScene + h / 2);
     stile.userData.partType = 'ladder_stile';
-    stile.userData.yBottomMm = yBottomScene * UNITS.SCENE_TO_MM;
-    stile.userData.yTopMm = yTopScene * UNITS.SCENE_TO_MM;
-    stile.userData.ladderPlaneZ = ladderPlaneZ;
+    stile.userData.zBottomMm = zBottomScene * UNITS.SCENE_TO_MM;
+    stile.userData.zTopMm = zTopScene * UNITS.SCENE_TO_MM;
+    stile.userData.ladderPlaneXmm = ladderPlaneXmm;
     grp.add(stile);
   }
 
   /**
    * @param {THREE.Group} grp
-   * @param {number} yMm
-   * @param {number} ladderPlaneZ mm
+   * @param {number} zMm
+   * @param {number} ladderPlaneXmm mm
    * @param {number} clearWidthMm
    * @param {number} rungSizeScene
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
-  function addLadderRung(grp, yMm, ladderPlaneZ, clearWidthMm, rungSizeScene, sources) {
+  function addLadderRung(grp, zMm, ladderPlaneXmm, clearWidthMm, rungSizeScene, sources) {
     const rung = GeomBuild.mesh(
-      new THREE.BoxGeometry(scene(clearWidthMm), rungSizeScene, rungSizeScene),
+      new THREE.BoxGeometry(rungSizeScene, scene(clearWidthMm), rungSizeScene),
       sources
     );
-    rung.position.set(0, scene(yMm), scene(ladderPlaneZ));
+    rung.position.set(scene(ladderPlaneXmm), 0, scene(zMm));
     rung.userData.partType = 'ladder_rung';
     grp.add(rung);
   }
@@ -640,7 +651,7 @@ const CageLadderModule = (() => {
   /**
    * Mast attachment collar: closed ring on column plus radial spokes.
    * @param {THREE.Group} grp
-   * @param {number} yMm
+   * @param {number} zMm
    * @param {number} colRadiusMm
    * @param {number} collarRadiusMm
    * @param {number} tubeWidthScene
@@ -649,12 +660,12 @@ const CageLadderModule = (() => {
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
   function addMastCollarAssembly(
-    grp, yMm, colRadiusMm, collarRadiusMm, tubeWidthScene, spokeCount, spokeRadiusScene, sources
+    grp, zMm, colRadiusMm, collarRadiusMm, tubeWidthScene, spokeCount, spokeRadiusScene, sources
   ) {
-    addClosedCollarRing(grp, yMm, collarRadiusMm, tubeWidthScene, sources);
+    addClosedCollarRing(grp, zMm, collarRadiusMm, tubeWidthScene, sources);
     addCollarSpokes(
       grp,
-      yMm,
+      zMm,
       colRadiusMm,
       collarRadiusMm,
       spokeCount,
@@ -666,7 +677,7 @@ const CageLadderModule = (() => {
   /**
    * Straight bracket from column surface toward cage (mast attachment, not cage hoop).
    * @param {THREE.Group} grp
-   * @param {number} yMm
+   * @param {number} zMm
    * @param {number} colRadiusMm
    * @param {number} azimuth rad
    * @param {number} lenMm
@@ -674,18 +685,17 @@ const CageLadderModule = (() => {
    * @param {number} t scene
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
-  function addMastBracket(grp, yMm, colRadiusMm, azimuth, lenMm, w, t, sources) {
-    const y = scene(yMm);
+  function addMastBracket(grp, zMm, colRadiusMm, azimuth, lenMm, w, t, sources) {
     const inner = pointOnColumn(colRadiusMm, azimuth);
     const outer = pointOnColumn(colRadiusMm + lenMm, azimuth);
-    const midX = (inner.x + outer.x) * HALF;
-    const midZ = (inner.z + outer.z) * HALF;
+    const midStb = (inner.y + outer.y) * HALF;
+    const midFwd = (inner.x + outer.x) * HALF;
     const bracket = GeomBuild.mesh(
-      new THREE.BoxGeometry(scene(lenMm), w, t),
+      new THREE.BoxGeometry(scene(lenMm), t, w),
       sources
     );
-    bracket.position.set(scene(midX), y, scene(midZ));
-    bracket.rotation.y = azimuth;
+    bracket.position.set(scene(midFwd), scene(midStb), scene(zMm));
+    bracket.rotation.z = Math.PI - azimuth;
     bracket.userData.partType = 'mast_bracket';
     grp.add(bracket);
   }
@@ -695,19 +705,19 @@ const CageLadderModule = (() => {
    */
   function runBuildChecks(ctx) {
     const {
-      ladderPlaneZ,
-      stileAftZ,
-      stileBowZ,
-      stileCenterX,
+      ladderPlaneXmm,
+      stileAftX,
+      stileBowX,
+      stileCenterY,
       strapLengthMm,
-      arcEndZ,
+      arcEndXmm,
       hoopElevations,
       collarElevations,
       colRadius,
       arcRadius,
+      hoopCentreX,
       hoopTubeWidth,
       collarOuterRadius,
-      plateConnections,
       strapResults,
       deckUndersideY,
       buildLimit,
@@ -717,71 +727,55 @@ const CageLadderModule = (() => {
       newCollarDiameter,
     } = ctx;
 
-    [-stileCenterX, stileCenterX].forEach((xMm, idx) => {
+    [-stileCenterY, stileCenterY].forEach((xMm, idx) => {
       const side = idx === 0 ? 'port' : 'starboard';
-      const endZ = arcEndZ;
-      if (endZ >= stileAftZ - ELEVATION_TOLERANCE_MM) {
+      const endZ = arcEndXmm;
+      if (endZ >= stileAftX - ELEVATION_TOLERANCE_MM) {
         console.error(
           `[cage_ladder] cage hoop arc ${side} end Z=${endZ.toFixed(1)} mm is not aft of stile aft face `
-          + `Z=${stileAftZ.toFixed(1)} mm`
+          + `Z=${stileAftX.toFixed(1)} mm`
         );
       }
-      if (endZ >= ladderPlaneZ - ELEVATION_TOLERANCE_MM) {
+      if (endZ >= ladderPlaneXmm - ELEVATION_TOLERANCE_MM) {
         console.error(
           `[cage_ladder] cage hoop arc ${side} end Z=${endZ.toFixed(1)} mm is not aft of ladder plane `
-          + `Z=${ladderPlaneZ.toFixed(1)} mm`
-        );
-      }
-      const strapGap = stileAftZ - endZ;
-      if (Math.abs(strapGap - strapLengthMm) > PLATE_END_TOLERANCE_MM) {
-        console.error(
-          `[cage_ladder] cage hoop arc ${side} end is ${strapGap.toFixed(1)} mm aft of stile; `
-          + `expected cageHoopStrapLength ${strapLengthMm} mm`
+          + `Z=${ladderPlaneXmm.toFixed(1)} mm`
         );
       }
     });
 
-    strapResults.forEach(({ lengthMm, dirZ, side, yMm }) => {
-      if (lengthMm < strapLengthMm - PLATE_END_TOLERANCE_MM) {
+    strapResults.forEach(({ lengthMm, dirZ, side, zMm }) => {
+      if (Math.abs(lengthMm - strapLengthMm) > PLATE_END_TOLERANCE_MM) {
         console.error(
-          `[cage_ladder] ${side} at Y=${yMm.toFixed(1)} mm length ${lengthMm.toFixed(1)} mm `
-          + `< cageHoopStrapLength ${strapLengthMm} mm`
+          `[cage_ladder] ${side} at Y=${zMm.toFixed(1)} mm length ${lengthMm.toFixed(1)} mm `
+          + `≠ cageHoopStrapLength ${strapLengthMm} mm`
         );
       }
       if (dirZ <= 0) {
         console.error(
-          `[cage_ladder] ${side} at Y=${yMm.toFixed(1)} mm does not run forward toward the stile`
+          `[cage_ladder] ${side} at Y=${zMm.toFixed(1)} mm does not run forward toward the stile`
         );
       }
     });
 
-    plateConnections.forEach(({ ringEdge, stileEdge, yMm, side }) => {
-      const ringReach = Math.hypot(ringEdge.x, ringEdge.z);
-      const gap = Math.hypot(stileEdge.x - ringEdge.x, stileEdge.z - ringEdge.z);
-      if (Math.abs(ringReach - collarOuterRadius) > PLATE_END_TOLERANCE_MM) {
-        console.error(
-          `[cage_ladder] ${side} collar plate at Y=${yMm.toFixed(1)} mm does not start on collar outer edge `
-          + `(radius ${ringReach.toFixed(1)} mm, expected ${collarOuterRadius.toFixed(1)} mm)`
-        );
-      }
-      if (gap < PLATE_END_TOLERANCE_MM) {
-        console.error(
-          `[cage_ladder] ${side} collar plate at Y=${yMm.toFixed(1)} mm does not reach stile bow face`
-        );
-      }
-    });
-
-    if (arcRadius <= colRadius + hoopTubeWidth * HALF) {
+    /** The hoop circle is offset aft, so its clearance is centre distance minus its own radius. */
+    const hoopToColumnMm = Math.abs(hoopCentreX) - arcRadius - hoopTubeWidth * HALF - colRadius;
+    if (hoopToColumnMm <= 0) {
       console.error(
-        `[cage_ladder] cage hoop arc radius ${arcRadius.toFixed(1)} mm crosses column body `
-        + `(column radius ${colRadius.toFixed(1)} mm)`
+        `[cage_ladder] cage hoop arc crosses the column body by ${(-hoopToColumnMm).toFixed(1)} mm `
+        + `(hoop centre Z=${hoopCentreX.toFixed(1)} mm, radius ${arcRadius.toFixed(1)} mm, `
+        + `column radius ${colRadius.toFixed(1)} mm)`
+      );
+    } else {
+      console.info(
+        `[cage_ladder] cage hoop clears the column by ${hoopToColumnMm.toFixed(1)} mm`
       );
     }
 
-    hoopElevations.forEach((yMm, idx) => {
-      if (yMm >= buildLimit) {
+    hoopElevations.forEach((zMm, idx) => {
+      if (zMm >= buildLimit) {
         console.error(
-          `[cage_ladder] cage hoop ${idx + 1} elevation ${yMm.toFixed(1)} mm `
+          `[cage_ladder] cage hoop ${idx + 1} elevation ${zMm.toFixed(1)} mm `
           + `is not below BUILD_ELEVATION_LIMIT_MM ${buildLimit} mm`
         );
       }
@@ -849,12 +843,38 @@ const CageLadderModule = (() => {
   }
 
   /**
+   * Section 7 field cross-check: what the strip spacings leave of the measured circumference must
+   * match the ladder plus its two straps.
+   * @param {object} circle from cageHoopCircleMm
+   */
+  function logCageArcReconciliation(circle) {
+    const ladderSpanMm = dWidth.value + 2 * dStrapLen.value;
+    const deltaMm = Math.abs(circle.gapArcMm - ladderSpanMm);
+    console.info(
+      `[cage_ladder] cage circumference ${circle.circumferenceMm.toFixed(1)} mm − strip spacings `
+      + `${circle.wrappedArcMm} mm = arc gap ${circle.gapArcMm.toFixed(1)} mm; ladder ${dWidth.value} mm `
+      + `+ 2×${dStrapLen.value} mm straps = ${ladderSpanMm} mm; difference ${deltaMm.toFixed(1)} mm`
+    );
+    if (deltaMm > CAGE_GAP_TOLERANCE_MM) {
+      console.error(
+        `[cage_ladder] cage arc gap ${circle.gapArcMm.toFixed(1)} mm and ladder span ${ladderSpanMm} mm `
+        + `differ by ${deltaMm.toFixed(1)} mm, over the ${CAGE_GAP_TOLERANCE_MM} mm limit`
+      );
+    }
+    console.info(
+      `[cage_ladder] cage hoop circle centred on the ladder at Z=${circle.centreXmm.toFixed(1)} mm, `
+      + `radius ${(circle.circumferenceMm / (2 * Math.PI)).toFixed(1)} mm, `
+      + `arc ends at X=±${Math.abs(circle.portEnd.y).toFixed(1)} Z=${circle.portEnd.x.toFixed(1)} mm`
+    );
+  }
+
+  /**
    * @returns {THREE.Group|null}
    */
   function build() {
-    const requiredDraft = Object.values(buildDimMap);
+    const requiredDims = Object.values(buildDimMap);
     const requiredConfirmed = [
-      dPlateThick, dStrapLen, dHoop1AboveCollar1, dHoop2AboveHoop1,
+      dStileW, dStrapLen, dHoop1AboveCollar1, dHoop2AboveHoop1,
       dHoop3AboveCollar3, dHoop4BelowHatch,
     ];
     if (
@@ -865,7 +885,7 @@ const CageLadderModule = (() => {
       || dHoopCount.value === null || dVerticalStripCount.value === null || dCollarCount.value === null
       || dSpokeCount.value === null || dBracketCount.value === null
       || dSpokeDia.value === null
-      || requiredDraft.some((d) => d.value === null)
+      || requiredDims.some((d) => d.value === null)
       || requiredConfirmed.some((d) => d.value === null)
     ) {
       return null;
@@ -905,9 +925,9 @@ const CageLadderModule = (() => {
     const stileWidth = dStileW.value;
     const stileThickness = dStileT.value;
     const layout = ladderLayoutMm(colRadius, dWallGap.value, stileWidth);
-    const { ladderPlaneZ, stileAftZ, stileBowZ } = layout;
-    const stileCenterX = dWidth.value / 2 + stileThickness / 2;
-    const stileOuterX = stileCenterX + stileThickness / 2;
+    const { ladderPlaneXmm, stileAftX, stileBowX } = layout;
+    const stileCenterY = dWidth.value / 2 + stileThickness / 2;
+    const stileOuterY = stileCenterY + stileThickness / 2;
     const collarRadius = collarCenterlineRadiusMm(colRadius, dCollarSpokeLen.value);
     const expectedCollarDia = 2 * collarRadius;
     if (Math.abs(expectedCollarDia - dCollarRingDia.value) > PLATE_END_TOLERANCE_MM) {
@@ -917,21 +937,28 @@ const CageLadderModule = (() => {
       );
     }
     const priorCollarDiameter = priorCollarRingDiameterMm(
-      colRadius, dWallGap.value, stileWidth, stileOuterX
+      colRadius, dWallGap.value, stileWidth, stileOuterY
     );
     const newCollarDiameter = dCollarRingDia.value;
     const mastAttachAzimuth = aftFreeSectorAzimuthRad(dGussetOffset.value);
     const strapLengthMm = dStrapLen.value;
-    const arcEndZ = stileAftZ - strapLengthMm;
     const arcRadius = dArcRadius.value;
     const hoopTubeWidth = dHoopW.value;
     const collarOuterRadius = collarRadius + hoopTubeWidth * HALF;
 
-    if (Math.abs(arcEndZ) >= arcRadius) {
+    const circle = cageHoopCircleMm(
+      arcRadius, dStripSpacings.value, strapLengthMm, stileCenterY, stileAftX
+    );
+    if (!circle) {
       console.error(
-        `[cage_ladder] cageHoopArcRadius ${arcRadius} mm too small for arc end Z=${arcEndZ.toFixed(1)} mm`
+        `[cage_ladder] cage hoop circle cannot be solved from cageDiameter ${dCageDiameter.value} mm, `
+        + `cageStripSpacings and cageHoopStrapLength ${strapLengthMm} mm`
       );
+      return null;
     }
+    const hoopCentreX = circle.centreXmm;
+    const arcEndXmm = circle.portEnd.x;
+    logCageArcReconciliation(circle);
 
     const grp = new THREE.Group();
     grp.name = 'CAGE_LADDER';
@@ -950,10 +977,6 @@ const CageLadderModule = (() => {
       dHoopW.source, dSpokeDia.source, dSpokeCount.source,
       dCollarRingDia.source, dCollarSpokeLen.source, 'confirmed',
     ];
-    const plateSources = [
-      dPlateThick.source, dPlateW.source, dPlateLen.source,
-      dCollarRingDia.source, dCollarSpokeLen.source,
-    ];
     const bracketSources = [dBracketLen.source, dBracketW.source, dBracketT.source];
     const hoopTubeW = scene(hoopTubeWidth);
     const spokeR = scene(dSpokeDia.value / 2);
@@ -967,23 +990,22 @@ const CageLadderModule = (() => {
     const endH = scene(ladderTopY);
 
     /** Two stiles: flat strip on edge, parallel; bow face toward column (+Z). */
-    [-stileCenterX, stileCenterX].forEach((xMm) => {
+    [-stileCenterY, stileCenterY].forEach((xMm) => {
       addLadderStile(
-        grp, xMm, ladderPlaneZ, startH, endH, stileWidthScene, stileThicknessScene, ladderSources
+        grp, xMm, ladderPlaneXmm, startH, endH, stileWidthScene, stileThicknessScene, ladderSources
       );
     });
 
-    for (let yMm = dBottom.value + dRungSpace.value; yMm < ladderTopY; yMm += dRungSpace.value) {
-      addLadderRung(grp, yMm, ladderPlaneZ, dWidth.value, rungSizeScene, ladderSources);
+    for (let zMm = dBottom.value + dRungSpace.value; zMm < ladderTopY; zMm += dRungSpace.value) {
+      addLadderRung(grp, zMm, ladderPlaneXmm, dWidth.value, rungSizeScene, ladderSources);
     }
 
-    const plateConnections = [];
     let builtCollarCount = 0;
-    collarElevations.forEach((yMm) => {
-      if (GeomBuild.skipAboveLimitMm(yMm)) return;
+    collarElevations.forEach((zMm) => {
+      if (GeomBuild.skipAboveLimitMm(zMm)) return;
       addMastCollarAssembly(
         grp,
-        yMm,
+        zMm,
         colRadius,
         collarRadius,
         hoopTubeW,
@@ -991,21 +1013,6 @@ const CageLadderModule = (() => {
         spokeR,
         collarSources
       );
-      [-stileCenterX, stileCenterX].forEach((xMm, idx) => {
-        const side = idx === 0 ? 'port' : 'starboard';
-        const conn = addCollarConnectingPlate(
-          grp,
-          yMm,
-          collarOuterRadius,
-          xMm,
-          stileBowZ,
-          dPlateThick.value,
-          dPlateW.value,
-          dPlateLen.value,
-          plateSources
-        );
-        plateConnections.push({ ...conn, yMm, side });
-      });
       builtCollarCount += 1;
     });
 
@@ -1017,27 +1024,27 @@ const CageLadderModule = (() => {
     }
 
     const strapResults = [];
-    hoopElevations.slice(0, dHoopCount.value).forEach((yMm, hoopIdx) => {
-      if (GeomBuild.skipAboveLimitMm(yMm)) return;
+    hoopElevations.slice(0, dHoopCount.value).forEach((zMm, hoopIdx) => {
+      if (GeomBuild.skipAboveLimitMm(zMm)) return;
       const arcEnds = addOpenCageHoopArc(
-        grp, yMm, arcRadius, arcEndZ, hoopTubeW, cageHoopSources
+        grp, zMm, arcRadius, circle, hoopTubeW, cageHoopSources
       );
       const portStrap = addHoopStrap(
-        grp, yMm, arcEnds.portEnd, -stileCenterX, stileAftZ,
+        grp, zMm, arcEnds.portEnd, -stileCenterY, stileAftX,
         barWidthScene, barThickScene, cageHoopSources, 'port'
       );
-      strapResults.push({ ...portStrap, side: `hoop ${hoopIdx + 1} port strap`, yMm });
+      strapResults.push({ ...portStrap, side: `hoop ${hoopIdx + 1} port strap`, zMm });
       const stbdStrap = addHoopStrap(
-        grp, yMm, arcEnds.stbdEnd, stileCenterX, stileAftZ,
+        grp, zMm, arcEnds.stbdEnd, stileCenterY, stileAftX,
         barWidthScene, barThickScene, cageHoopSources, 'starboard'
       );
-      strapResults.push({ ...stbdStrap, side: `hoop ${hoopIdx + 1} starboard strap`, yMm });
+      strapResults.push({ ...stbdStrap, side: `hoop ${hoopIdx + 1} starboard strap`, zMm });
     });
 
     const stripSources = [dVerticalStripW.source, dVerticalStripT.source];
     const stripWidthScene = scene(dVerticalStripW.value);
     const stripThickScene = scene(dVerticalStripT.value);
-    const stripLayout = computeVerticalStripAzimuths(arcRadius, arcEndZ, dVerticalStripCount.value);
+    const stripLayout = computeVerticalStripAzimuths(arcRadius, circle, dStripSpacings.value);
     const stripYBottom = hoopElevations[0];
     const stripYTop = hoopElevations[dHoopCount.value - 1];
     let builtStripCount = 0;
@@ -1049,6 +1056,7 @@ const CageLadderModule = (() => {
         stripYBottom,
         stripYTop,
         arcRadius,
+        hoopCentreX,
         hoopTubeWidth,
         stripWidthScene,
         stripThickScene,
@@ -1095,19 +1103,19 @@ const CageLadderModule = (() => {
 
     if (buildLimit !== null && deckUndersideY !== null) {
       runBuildChecks({
-        ladderPlaneZ,
-        stileAftZ,
-        stileBowZ,
-        stileCenterX,
+        ladderPlaneXmm,
+        stileAftX,
+        stileBowX,
+        stileCenterY,
         strapLengthMm,
-        arcEndZ,
+        arcEndXmm,
         hoopElevations,
         collarElevations,
         colRadius,
         arcRadius,
+        hoopCentreX,
         hoopTubeWidth,
         collarOuterRadius,
-        plateConnections,
         strapResults,
         deckUndersideY,
         buildLimit,
@@ -1119,16 +1127,17 @@ const CageLadderModule = (() => {
       validateVerticalStrips({
         builtStripCount,
         stripAzimuths: stripLayout.azimuths,
-        yBottomMm: stripYBottom,
-        yTopMm: stripYTop,
+        zBottomMm: stripYBottom,
+        zTopMm: stripYTop,
         hoopElevations: hoopElevations.slice(0, dHoopCount.value),
         arcRadius,
-        arcEndZ,
+        hoopCentreX,
         azPort: stripLayout.azPort,
         azStbd: stripLayout.azStbd,
         arcMidAz: stripLayout.arcMidAz,
         hoopTubeWidth,
         expectedStripCount: dVerticalStripCount.value,
+        closingErrorMm: stripLayout.closingErrorMm,
       });
     }
 
@@ -1138,9 +1147,16 @@ const CageLadderModule = (() => {
       collarElevations,
       hoopElevations,
       arcRadius,
-      arcEndZ,
+      hoopCentreXmm: hoopCentreX,
+      arcEndXmm,
+      arcEndYmm: Math.abs(circle.portEnd.y),
+      cageArcGapMm: circle.gapArcMm,
       hoopTubeWidth,
-      ladderPlaneZ,
+      ladderPlaneXmm,
+      stileAftX,
+      stileBowX,
+      stileOuterY,
+      collarOuterRadius,
     };
 
     return grp;

@@ -1,17 +1,16 @@
 /**
  * Mast assembly — imports modules, calls build(), adds non-null groups to scene.
- * No geometry logic here.
- * Coordinates: X starboard+, Y up, Z forward+.
+ * No geometry logic here. Axes: see coordinate-system.js.
  * Origin: column centreline at COMP BR DECK.
  */
 
 /* global THREE, CONFIRMED, UNITS, RENDER_CONFIG, BaseConeModule, ColumnModule, LightTiersModule,
-   CageLadderModule, MastHoopsModule, PlatformModule, TopmastModule, AntennaSupportsModule, EquipmentModule */
+   CageLadderModule, MastHoopsModule, CableTrayModule, PlatformModule, TopmastModule,
+   AntennaSupportsModule, EquipmentModule */
 
 const MastBuilder = (() => {
   /** Restore full mast: set to []. */
   const SUPPRESSED_MODULES = [
-    'platform',
     'topmast',
     'antenna_supports',
     'equipment',
@@ -23,6 +22,7 @@ const MastBuilder = (() => {
     LightTiersModule,
     CageLadderModule,
     MastHoopsModule,
+    CableTrayModule,
     PlatformModule,
     TopmastModule,
     AntennaSupportsModule,
@@ -43,6 +43,22 @@ const MastBuilder = (() => {
   function build() {
     const mast = new THREE.Group();
     mast.name = 'MainMast';
+
+    /*
+     * Seam: ship (xs, ys, zs) → three.js (tx, ty, tz): tx = ys, ty = zs, tz = −xs.
+     * M = | 0  1  0 |
+     *     | 0  0  1 |
+     *     |−1  0  0 |
+     * det(M) = 0·(0·0 − 1·0) − 1·(0·0 − 1·(−1)) + 0 = −1.
+     * Left-handed ship triple → right-handed three.js; determinant −1 cancels the flip.
+     */
+    const seamMatrix = new THREE.Matrix4().set(
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      -1, 0, 0, 0,
+      0, 0, 0, 1
+    );
+    mast.applyMatrix4(seamMatrix);
 
     MODULES.forEach((mod) => {
       if (isSuppressed(mod)) return;

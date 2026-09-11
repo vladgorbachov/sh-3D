@@ -2,7 +2,7 @@
  * Main Mast 3D Viewer — scene setup, camera, controls, rendering, view presets.
  */
 
-/* global THREE, MastBuilder, DxfExporter, PdfExporter, MAST_DIM, CONFIRMED, DRAFT, DRAFT_REGISTRY, RENDER_CONFIG */
+/* global THREE, MastBuilder, DxfExporter, PdfExporter, MAST_DIM, CONFIRMED, DRAFT, DRAFT_REGISTRY, RENDER_CONFIG, PlatformModule, COORDINATE_SYSTEM */
 
 const MastViewer = (() => {
   /** @type {THREE.WebGLRenderer} */
@@ -26,11 +26,47 @@ const MastViewer = (() => {
   let hideDraftVisible = false;
 
   const BACKGROUND = 0xf0f0f0;
+
+  /* Green/red follow the starboard/port navigation-light convention, cyan marks
+     the fore-aft centreline and grey the vertical. */
+  const STARBOARD_COLOUR = 0x1faa4b;
+  const PORT_COLOUR = 0xd83a3a;
+  const FORE_AFT_COLOUR = 0x22c3dc;
+  const VERTICAL_COLOUR = 0xB026FF;
+  const DECK_MARKING_LIFT_MM = 8; // derived from marking clearance above the deck plate
+  const DECK_MARKING_LABEL_LIFT_MM = 120; // derived from label clearance above the marking
+
   const SCENE_SCALE = MAST_DIM.sceneScale;
   const MAST_CENTER_Y = MAST_DIM.overall.totalHeight * SCENE_SCALE * 0.5;
 
   function mm(mmVal) {
     return mmVal * SCENE_SCALE;
+  }
+
+  /**
+   * Unit vector in three.js scene space for a ship axis half.
+   * @param {'x'|'y'|'z'} axis
+   * @param {1|-1} sign
+   * @returns {THREE.Vector3}
+   */
+  function shipAxisUnit(axis, sign) {
+    const xMm = axis === 'x' ? sign : 0;
+    const yMm = axis === 'y' ? sign : 0;
+    const zMm = axis === 'z' ? sign : 0;
+    const p = COORDINATE_SYSTEM.shipMmToThreeScene(xMm, yMm, zMm, 1);
+    return new THREE.Vector3(p.x, p.y, p.z).normalize();
+  }
+
+  /**
+   * Ship coordinates in mm → three.js scene position.
+   * @param {number} xMm
+   * @param {number} yMm
+   * @param {number} zMm
+   * @returns {THREE.Vector3}
+   */
+  function shipPointScene(xMm, yMm, zMm) {
+    const p = COORDINATE_SYSTEM.shipMmToThreeScene(xMm, yMm, zMm, SCENE_SCALE);
+    return new THREE.Vector3(p.x, p.y, p.z);
   }
 
   function init() {
@@ -123,8 +159,11 @@ const MastViewer = (() => {
   }
 
   /**
+   * Axis rulers from coordinate-system.js. X = centreline (FWD/AFT), Y = athwartships (SB/PS),
+   * Z = height upward only.
+   *
    * @param {number} length scene units — ruler extent in each direction from origin
-   * @param {number} step scene units — tick spacing (unchanged from positive-only rulers)
+   * @param {number} step scene units — tick spacing
    * @returns {THREE.Group}
    */
   function buildAxisRulers(length, step) {
@@ -134,66 +173,95 @@ const MastViewer = (() => {
     grp.renderOrder = 999;
 
     const axes = [
-      { dir: new THREE.Vector3(1, 0, 0), colour: 0xd83a3a, label: 'X', bidirectional: true },
-      { dir: new THREE.Vector3(0, 1, 0), colour: 0x3aa834, label: 'Y', bidirectional: false },
-      { dir: new THREE.Vector3(0, 0, 1), colour: 0x2f7ad8, label: 'Z', bidirectional: true },
+      {
+        dir: shipAxisUnit('x', 1),
+        label: 'X',
+        bidirectional: true,
+        positiveColour: FORE_AFT_COLOUR,
+        negativeColour: FORE_AFT_COLOUR,
+        endLabel: { positive: 'FWD', negative: 'AFT' },
+      },
+      {
+        dir: shipAxisUnit('y', 1),
+        label: 'Y',
+        bidirectional: true,
+        positiveColour: STARBOARD_COLOUR,
+        negativeColour: PORT_COLOUR,
+        endLabel: { positive: 'SB', negative: 'PS' },
+      },
+      {
+        dir: shipAxisUnit('z', 1),
+        label: 'Z',
+        bidirectional: false,
+        positiveColour: VERTICAL_COLOUR,
+        negativeColour: VERTICAL_COLOUR,
+        endLabel: null,
+      },
     ];
 
-    axes.forEach(({ dir, colour, label, bidirectional }) => {
-      const points = [];
-      if (bidirectional) {
-        points.push(dir.clone().multiplyScalar(-length));
-        points.push(dir.clone().multiplyScalar(length));
-      } else {
-        points.push(new THREE.Vector3(0, 0, 0));
-        points.push(dir.clone().multiplyScalar(length));
-      }
-
+    axes.forEach(({ dir, label, bidirectional, positiveColour, negativeColour, endLabel }) => {
       const ortho = pickOrthogonalPair(dir);
       const tickHalf = 0.12;
-      const tickMultiples = [];
-      for (let m = step; m <= length + 1e-6; m += step) {
-        tickMultiples.push(m);
-      }
-      if (bidirectional) {
-        for (let m = -step; m >= -length - 1e-6; m -= step) {
-          tickMultiples.push(m);
-        }
-      }
+      const halves = bidirectional
+        ? [{ sign: 1, colour: positiveColour }, { sign: -1, colour: negativeColour }]
+        : [{ sign: 1, colour: positiveColour }];
 
-      tickMultiples.forEach((m) => {
-        const centre = dir.clone().multiplyScalar(m);
-        [ortho.a, ortho.b].forEach((o) => {
-          points.push(centre.clone().addScaledVector(o, -tickHalf));
-          points.push(centre.clone().addScaledVector(o, tickHalf));
+      halves.forEach(({ sign, colour }) => {
+        const points = [
+          new THREE.Vector3(0, 0, 0),
+          dir.clone().multiplyScalar(sign * length),
+        ];
+
+        const tickMultiples = [];
+        for (let m = step; m <= length + 1e-6; m += step) {
+          tickMultiples.push(sign * m);
+        }
+
+        tickMultiples.forEach((m) => {
+          const centre = dir.clone().multiplyScalar(m);
+          [ortho.a, ortho.b].forEach((o) => {
+            points.push(centre.clone().addScaledVector(o, -tickHalf));
+            points.push(centre.clone().addScaledVector(o, tickHalf));
+          });
+        });
+
+        const line = new THREE.LineSegments(
+          new THREE.BufferGeometry().setFromPoints(points),
+          new THREE.LineBasicMaterial({ color: colour, depthTest: false, transparent: true, opacity: 0.95 })
+        );
+        grp.add(line);
+
+        tickMultiples.forEach((m) => {
+          const centre = dir.clone().multiplyScalar(m);
+          const offset = ortho.a.clone().multiplyScalar(mm(220));
+          const labelText = m < 0 ? `-${Math.round(Math.abs(m))}` : `${Math.round(m)}`;
+          const sprite = makeLabelSprite(labelText, colour);
+          sprite.position.copy(centre).add(offset);
+          grp.add(sprite);
         });
       });
 
-      const line = new THREE.LineSegments(
-        new THREE.BufferGeometry().setFromPoints(points),
-        new THREE.LineBasicMaterial({ color: colour, depthTest: false, transparent: true, opacity: 0.95 })
-      );
-      grp.add(line);
-
-      tickMultiples.forEach((m) => {
-        const centre = dir.clone().multiplyScalar(m);
-        const offset = ortho.a.clone().multiplyScalar(mm(220));
-        const labelText = m < 0 ? `-${Math.round(Math.abs(m))}` : `${Math.round(m)}`;
-        const sprite = makeLabelSprite(labelText, colour);
-        sprite.position.copy(centre).add(offset);
-        grp.add(sprite);
-      });
-
-      const nameSprite = makeLabelSprite(label, colour, 0.42);
+      const nameSprite = makeLabelSprite(label, positiveColour, 0.42);
       nameSprite.position.copy(dir.clone().multiplyScalar(length + 0.5));
       grp.add(nameSprite);
+
+      if (endLabel) {
+        const posEnd = makeLabelSprite(endLabel.positive, positiveColour, 0.32);
+        posEnd.position.copy(dir.clone().multiplyScalar(length + mm(650)));
+        grp.add(posEnd);
+        if (bidirectional) {
+          const negEnd = makeLabelSprite(endLabel.negative, negativeColour, 0.32);
+          negEnd.position.copy(dir.clone().multiplyScalar(-length - mm(650)));
+          grp.add(negEnd);
+        }
+      }
     });
 
     return grp;
   }
 
   /**
-   * Deck orientation labels at the outer ends of the X and Z rulers (viewer only).
+   * Deck orientation labels at the ends of the athwartships and fore-aft rulers (viewer only).
    * @param {number} rulerLength scene units
    * @returns {THREE.Group}
    */
@@ -202,22 +270,38 @@ const MastViewer = (() => {
     grp.name = 'deckSideLabels';
     grp.userData.viewerOnly = true;
 
-    const deckY = mm(2);
-    const labelOffset = rulerLength + mm(450);
-    const sidewaysOffset = mm(RENDER_CONFIG.DECK_LABEL_RULER_SIDEWAYS_OFFSET_MM);
-    const xColour = 0xd83a3a;
-    const zColour = 0x2f7ad8;
+    const labelOffsetMm = rulerLength / SCENE_SCALE + 1100;
     const labelSize = mm(900);
 
     const labels = [
-      { text: 'FWD', colour: zColour, pos: new THREE.Vector3(sidewaysOffset, deckY, labelOffset) },
-      { text: 'AFT', colour: zColour, pos: new THREE.Vector3(-sidewaysOffset, deckY, -labelOffset) },
-      { text: 'SB', colour: xColour, pos: new THREE.Vector3(labelOffset, deckY, -sidewaysOffset) },
-      { text: 'PS', colour: xColour, pos: new THREE.Vector3(-labelOffset, deckY, sidewaysOffset) },
+      {
+        text: 'FWD',
+        colour: FORE_AFT_COLOUR,
+        pos: shipPointScene(labelOffsetMm, 0, 0),
+        faceNormal: shipAxisUnit('x', -1),
+      },
+      {
+        text: 'AFT',
+        colour: FORE_AFT_COLOUR,
+        pos: shipPointScene(-labelOffsetMm, 0, 0),
+        faceNormal: shipAxisUnit('x', 1),
+      },
+      {
+        text: 'SB',
+        colour: STARBOARD_COLOUR,
+        pos: shipPointScene(0, labelOffsetMm, 0),
+        faceNormal: shipAxisUnit('y', -1),
+      },
+      {
+        text: 'PS',
+        colour: PORT_COLOUR,
+        pos: shipPointScene(0, -labelOffsetMm, 0),
+        faceNormal: shipAxisUnit('y', 1),
+      },
     ];
 
-    labels.forEach(({ text, colour, pos }) => {
-      const label = makeDeckLabelPlane(text, colour, labelSize);
+    labels.forEach(({ text, colour, pos, faceNormal }) => {
+      const label = makeDeckLabelPlane(text, colour, labelSize, faceNormal);
       label.position.copy(pos);
       grp.add(label);
     });
@@ -229,9 +313,10 @@ const MastViewer = (() => {
    * @param {string} text
    * @param {number} colour
    * @param {number} sizeScene
+   * @param {THREE.Vector3} faceNormal unit vector toward the column axis
    * @returns {THREE.Mesh}
    */
-  function makeDeckLabelPlane(text, colour, sizeScene) {
+  function makeDeckLabelPlane(text, colour, sizeScene, faceNormal) {
     const canvasSize = 256;
     const canvas = document.createElement('canvas');
     canvas.width = canvasSize;
@@ -248,15 +333,7 @@ const MastViewer = (() => {
     ctx.fillText(text, canvasSize / 2, canvasSize / 2);
 
     const texture = new THREE.CanvasTexture(canvas);
-    // flipY=false keeps canvas U aligned with world +X once the plane lies in XZ.
-    texture.flipY = false;
-
     const geometry = new THREE.PlaneGeometry(sizeScene, sizeScene);
-    const uv = geometry.attributes.uv;
-    for (let i = 0; i < uv.count; i += 1) {
-      uv.setY(i, 1 - uv.getY(i));
-    }
-
     const mesh = new THREE.Mesh(
       geometry,
       new THREE.MeshBasicMaterial({
@@ -266,7 +343,9 @@ const MastViewer = (() => {
         side: THREE.FrontSide,
       })
     );
-    mesh.rotation.x = -Math.PI / 2;
+    const defaultNormal = new THREE.Vector3(0, 0, 1);
+    mesh.quaternion.setFromUnitVectors(defaultNormal, faceNormal.clone().normalize());
+    mesh.position.y = sizeScene / 2;
     mesh.renderOrder = 1000;
     mesh.userData.deckLabelText = text;
     return mesh;
@@ -428,7 +507,7 @@ const MastViewer = (() => {
    * Platform TOP DECK elevation in mm above COMP BR DECK.
    * @returns {number|null}
    */
-  function platformDeckTopYmm() {
+  function platformDeckTopZmm() {
     if (
       CONFIRMED.columnHeightToPlatform == null
       || DRAFT.platformSupportConeDropBelowDeck == null
@@ -445,16 +524,19 @@ const MastViewer = (() => {
    * Fore-aft and athwart orientation lines on platform deck (viewer only, not exported).
    */
   function addDeckOrientationMarkings() {
-    const deckYmm = platformDeckTopYmm();
-    if (deckYmm === null) return;
+    const deckZmm = platformDeckTopZmm();
+    if (deckZmm === null) return;
 
     const grp = new THREE.Group();
     grp.name = 'deckOrientation';
     grp.userData.viewerOnly = true;
 
-    const halfX = CONFIRMED.platformWidthAthwart / 2;
-    const halfZ = DRAFT.platformSpanForeAft / 2;
-    const y = mm(deckYmm + 8);
+    const plan = PlatformModule.planGeometry();
+    if (plan === null) return;
+    const halfAthwart = plan.wingTipY;
+    const bowEdge = plan.xBowEdge;
+    const sternEdge = plan.xSternEdge;
+    const markingZmm = deckZmm + DECK_MARKING_LIFT_MM;
     const lineColour = 0x1a4a8a;
     const mat = new THREE.LineBasicMaterial({
       color: lineColour,
@@ -464,8 +546,8 @@ const MastViewer = (() => {
     });
 
     const centrelinePts = [
-      new THREE.Vector3(0, y, mm(-halfZ)),
-      new THREE.Vector3(0, y, mm(halfZ)),
+      shipPointScene(sternEdge, 0, markingZmm),
+      shipPointScene(bowEdge, 0, markingZmm),
     ];
     grp.add(new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(centrelinePts),
@@ -473,8 +555,8 @@ const MastViewer = (() => {
     ));
 
     const athwartPts = [
-      new THREE.Vector3(mm(-halfX), y, 0),
-      new THREE.Vector3(mm(halfX), y, 0),
+      shipPointScene(0, -halfAthwart, markingZmm),
+      shipPointScene(0, halfAthwart, markingZmm),
     ];
     grp.add(new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(athwartPts),
@@ -483,15 +565,15 @@ const MastViewer = (() => {
 
     const labelScale = 0.38;
     const labels = [
-      { text: 'FWD', pos: new THREE.Vector3(0, y, mm(halfZ)) },
-      { text: 'AFT', pos: new THREE.Vector3(0, y, mm(-halfZ)) },
-      { text: 'PS', pos: new THREE.Vector3(mm(-halfX), y, 0) },
-      { text: 'SB', pos: new THREE.Vector3(mm(halfX), y, 0) },
+      { text: 'FWD', pos: shipPointScene(bowEdge, 0, markingZmm) },
+      { text: 'AFT', pos: shipPointScene(sternEdge, 0, markingZmm) },
+      { text: 'PS', pos: shipPointScene(0, -halfAthwart, markingZmm) },
+      { text: 'SB', pos: shipPointScene(0, halfAthwart, markingZmm) },
     ];
     labels.forEach(({ text, pos }) => {
       const sprite = makeLabelSprite(text, lineColour, labelScale);
       sprite.position.copy(pos);
-      sprite.position.y += mm(120);
+      sprite.position.y += mm(DECK_MARKING_LABEL_LIFT_MM);
       grp.add(sprite);
     });
 
@@ -527,6 +609,9 @@ const MastViewer = (() => {
     let target = new THREE.Vector3(0, MAST_CENTER_Y, 0);
     const dist = 18;
 
+    perspCamera.up.set(0, 1, 0);
+    orthoCamera.up.set(0, 1, 0);
+
     switch (view) {
       case 'base':
         activeCamera = perspCamera;
@@ -546,17 +631,33 @@ const MastViewer = (() => {
       case 'front':
         activeCamera = orthoCamera;
         orthoCamera.zoom = 1;
-        orthoCamera.position.set(0, MAST_CENTER_Y, dist);
+        {
+          const cam = COORDINATE_SYSTEM.shipMmToThreeScene(
+            dist / SCENE_SCALE, 0, MAST_CENTER_Y / SCENE_SCALE, SCENE_SCALE
+          );
+          orthoCamera.position.set(cam.x, cam.y, cam.z);
+        }
         break;
       case 'side':
         activeCamera = orthoCamera;
         orthoCamera.zoom = 1;
-        orthoCamera.position.set(dist, MAST_CENTER_Y, 0);
+        {
+          const cam = COORDINATE_SYSTEM.shipMmToThreeScene(
+            0, dist / SCENE_SCALE, MAST_CENTER_Y / SCENE_SCALE, SCENE_SCALE
+          );
+          orthoCamera.position.set(cam.x, cam.y, cam.z);
+        }
         break;
       case 'top':
         activeCamera = orthoCamera;
         orthoCamera.zoom = 1.2;
-        orthoCamera.position.set(0, dist + MAST_CENTER_Y, 0.01);
+        {
+          const cam = COORDINATE_SYSTEM.shipMmToThreeScene(
+            0, 0, dist / SCENE_SCALE + MAST_CENTER_Y / SCENE_SCALE, SCENE_SCALE
+          );
+          orthoCamera.position.set(cam.x, cam.y, cam.z);
+          orthoCamera.up.copy(shipAxisUnit('x', 1));
+        }
         break;
       case 'iso':
         activeCamera = perspCamera;
@@ -623,7 +724,9 @@ const MastViewer = (() => {
         cam.position.set(dist, MAST_CENTER_Y, 0);
         break;
       case 'top':
-        cam.position.set(0, dist + MAST_CENTER_Y, 0.01);
+        cam.position.set(0, dist + MAST_CENTER_Y, 0);
+        /* AFT at the top of the sheet, FWD at the bottom, as on the plan sketch. */
+        cam.up.set(0, 0, -1);
         break;
     }
 

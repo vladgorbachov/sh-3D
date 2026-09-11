@@ -63,6 +63,9 @@
     <button class="tb-btn active" data-module="MAST_HOOPS">
       <span class="icon">&#9711;</span> Mast hoops
     </button>
+    <button class="tb-btn active" data-module="CABLE_TRAY">
+      <span class="icon">&#9707;</span> Cable tray
+    </button>
     <button class="tb-btn active" data-module="PLATFORM">
       <span class="icon">&#9632;</span> Platform
     </button>
@@ -96,8 +99,8 @@
 
   <div id="info-panel">
     <b>Controls:</b> LMB rotate · Wheel zoom · RMB pan<br>
-    Column <b>Ø 500 mm</b> · Nav lights <b>4+4</b> single (2 C-brackets / side)<br>
-    Platform 8000 mm athwart · origin COMP BR DECK (Y=0)
+    Column <b>Ø 528 mm</b> · Nav lights <b>4+4</b> single (2 C-brackets / side)<br>
+    Platform 8000 mm athwart · origin COMP BR DECK (Z=0)
   </div>
 
   <div id="module-status-panel">
@@ -123,6 +126,7 @@
       var v = window.__MAST_BUILD__;
       var base = 'main_mast/js/';
       var scripts = [
+        'core/coordinate-system.js',
         'dimensions/confirmed.js',
         'dimensions/draft.js',
         'dimensions/missing.js',
@@ -137,6 +141,7 @@
         'modules/light-tiers.js',
         'modules/cage-ladder.js',
         'modules/mast-hoops.js',
+        'modules/cable-tray.js',
         'modules/platform.js',
         'modules/topmast.js',
         'modules/antenna-supports.js',

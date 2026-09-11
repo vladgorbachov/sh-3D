@@ -86,13 +86,22 @@ const BaseConeModule = (() => {
   /**
    * @param {number} azimuth rad
    * @param {number} radiusMm
-   * @returns {{ x: number, z: number }}
+   * @returns {{ x: number, y: number }}
    */
   function radialPoint(azimuth, radiusMm) {
     return {
-      x: Math.sin(azimuth) * radiusMm,
-      z: -Math.cos(azimuth) * radiusMm,
+      x: -Math.cos(azimuth) * radiusMm,
+      y: Math.sin(azimuth) * radiusMm,
     };
+  }
+
+  /**
+   * Rotation about the vertical axis that carries a part built along +X into its yaw direction.
+   * @param {number} yaw rad
+   * @returns {number}
+   */
+  function yawToVerticalRotation(yaw) {
+    return Math.PI / 2 + yaw;
   }
 
   /**
@@ -121,11 +130,11 @@ const BaseConeModule = (() => {
     const pts = [
       new THREE.Vector3(inner, 0, 0),
       new THREE.Vector3(inner + base, 0, 0),
-      new THREE.Vector3(inner, h, 0),
+      new THREE.Vector3(inner, 0, h),
       new THREE.Vector3(inner, 0, 0),
     ];
     const line = GeomBuild.line(new THREE.BufferGeometry().setFromPoints(pts), sources);
-    line.rotation.y = yaw;
+    line.rotation.z = yawToVerticalRotation(yaw);
     return line;
   }
 
@@ -150,8 +159,12 @@ const BaseConeModule = (() => {
     const geo = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
     geo.translate(0, 0, -t / 2);
     const plate = GeomBuild.mesh(geo, sources);
-    plate.rotation.y = yaw;
-    return plate;
+    /* Shape lies in its own XY with extrusion along its Z; stand it up so height runs along ship Z. */
+    plate.rotation.x = Math.PI / 2;
+    const holder = new THREE.Group();
+    holder.rotation.z = yawToVerticalRotation(yaw);
+    holder.add(plate);
+    return holder;
   }
 
   /**
@@ -168,22 +181,23 @@ const BaseConeModule = (() => {
     const flangeThickMm = dFlangeT.value;
 
     const slopeLenMm = Math.hypot(baseMm, heightMm);
-    const outwardX = heightMm / slopeLenMm;
-    const outwardY = baseMm / slopeLenMm;
-    const midXmm = innerMm + baseMm / 2 + outwardX * flangeThickMm / 2;
-    const midYmm = heightMm / 2 + outwardY * flangeThickMm / 2;
+    const outwardRadial = heightMm / slopeLenMm;
+    const outwardVertical = baseMm / slopeLenMm;
+    const midRadialMm = innerMm + baseMm / 2 + outwardRadial * flangeThickMm / 2;
+    const midVerticalMm = heightMm / 2 + outwardVertical * flangeThickMm / 2;
 
     const flange = GeomBuild.mesh(
-      new THREE.BoxGeometry(scene(slopeLenMm), scene(flangeThickMm), scene(flangeWidthMm)),
+      new THREE.BoxGeometry(scene(slopeLenMm), scene(flangeWidthMm), scene(flangeThickMm)),
       sources
     );
-    flange.position.set(scene(midXmm), scene(midYmm), 0);
-    flange.rotation.z = Math.atan2(heightMm, -baseMm);
+    flange.position.set(scene(midRadialMm), 0, scene(midVerticalMm));
+    /* Sloping edge runs from (base, 0) to (0, height) in the radial/vertical plane. */
+    flange.rotation.y = Math.atan2(-heightMm, -baseMm);
     flange.userData.partType = 'gusset_top_flange';
     flange.userData.slopeLengthMm = slopeLenMm;
 
     const holder = new THREE.Group();
-    holder.rotation.y = yaw;
+    holder.rotation.z = yawToVerticalRotation(yaw);
     holder.add(flange);
     return holder;
   }
@@ -192,32 +206,32 @@ const BaseConeModule = (() => {
    * U-shaped step rung welded to the column: legs out along the sector direction, a downward
    * bend at the free end, then the tread bar across at the lower level.
    * @param {THREE.Group} grp
-   * @param {number} yMm elevation mm
+   * @param {number} zMm elevation mm
    * @param {number} colRadiusMm
    * @param {number} azimuth rad
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
-  function addStepRung(grp, yMm, colRadiusMm, azimuth, sources) {
+  function addStepRung(grp, zMm, colRadiusMm, azimuth, sources) {
     const barR = scene(dStepBarDia.value / 2);
     const reach = dStepReach.value;
     const halfW = dStepWidth.value / 2;
     const dropMm = dStepEndDrop.value;
-    const y = scene(yMm);
-    const yTread = scene(yMm - dropMm);
+    const z = scene(zMm);
+    const zTread = scene(zMm - dropMm);
     const halfAngle = halfW / colRadiusMm;
     const wallA = radialPoint(azimuth - halfAngle, colRadiusMm);
     const wallB = radialPoint(azimuth + halfAngle, colRadiusMm);
-    const outX = Math.sin(azimuth);
-    const outZ = -Math.cos(azimuth);
-    const outerA = { x: wallA.x + outX * reach, z: wallA.z + outZ * reach };
-    const outerB = { x: wallB.x + outX * reach, z: wallB.z + outZ * reach };
+    const outX = -Math.cos(azimuth);
+    const outY = Math.sin(azimuth);
+    const outerA = { x: wallA.x + outX * reach, y: wallA.y + outY * reach };
+    const outerB = { x: wallB.x + outX * reach, y: wallB.y + outY * reach };
 
-    const ptWallA = new THREE.Vector3(scene(wallA.x), y, scene(wallA.z));
-    const ptOuterA = new THREE.Vector3(scene(outerA.x), y, scene(outerA.z));
-    const ptTreadA = new THREE.Vector3(scene(outerA.x), yTread, scene(outerA.z));
-    const ptTreadB = new THREE.Vector3(scene(outerB.x), yTread, scene(outerB.z));
-    const ptOuterB = new THREE.Vector3(scene(outerB.x), y, scene(outerB.z));
-    const ptWallB = new THREE.Vector3(scene(wallB.x), y, scene(wallB.z));
+    const ptWallA = new THREE.Vector3(scene(wallA.x), scene(wallA.y), z);
+    const ptOuterA = new THREE.Vector3(scene(outerA.x), scene(outerA.y), z);
+    const ptTreadA = new THREE.Vector3(scene(outerA.x), scene(outerA.y), zTread);
+    const ptTreadB = new THREE.Vector3(scene(outerB.x), scene(outerB.y), zTread);
+    const ptOuterB = new THREE.Vector3(scene(outerB.x), scene(outerB.y), z);
+    const ptWallB = new THREE.Vector3(scene(wallB.x), scene(wallB.y), z);
 
     const legA = GeomBuild.pipe(ptWallA, ptOuterA, barR, sources);
     const bendA = GeomBuild.pipe(ptOuterA, ptTreadA, barR, sources);
@@ -227,7 +241,7 @@ const BaseConeModule = (() => {
 
     [legA, bendA, tread, bendB, legB].forEach((part) => {
       part.userData.partType = 'base_step';
-      part.userData.stepElevationMm = yMm;
+      part.userData.stepElevationMm = zMm;
       grp.add(part);
     });
     tread.userData.partType = 'base_step_tread';
@@ -301,10 +315,10 @@ const BaseConeModule = (() => {
       dStepBarDia.source,
     ];
 
-    const topStepY = Math.max(...stepElevations);
-    if (topStepY > dGussetHeight.value) {
+    const topStepZ = Math.max(...stepElevations);
+    if (topStepZ > dGussetHeight.value) {
       console.warn(
-        `[base_cone] top base step at ${topStepY} mm exceeds gusset height ${dGussetHeight.value} mm — expected below gusset top per field photos`
+        `[base_cone] top base step at ${topStepZ} mm exceeds gusset height ${dGussetHeight.value} mm — expected below gusset top per field photos`
       );
     }
 
@@ -317,8 +331,8 @@ const BaseConeModule = (() => {
       }
     }
 
-    stepElevations.forEach((yMm) => {
-      addStepRung(grp, yMm, colRadius, stepAzimuth, stepSources);
+    stepElevations.forEach((zMm) => {
+      addStepRung(grp, zMm, colRadius, stepAzimuth, stepSources);
     });
 
     console.info(

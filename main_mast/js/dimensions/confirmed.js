@@ -47,14 +47,69 @@ const CONFIRMED = (() => {
     // --- platform ---
     // src: field measurement
     platformWidthAthwart: 8000,
-    // src: field measurement — oval hatch in deck, major axis
-    platformHatchMajorAxis: 700,
-    // src: field measurement 2026-09-09 — sloping edge of the octagon, each side
-    platformOctagonDiagonalEdge: 2600,
-    // src: field measurement 2026-09-09 — short flat edge at the bow
-    platformOctagonBowFlat: 300,
-    // src: field measurement 2026-09-09 — outboard wing extension
-    platformWingProjection: 1000,
+
+    // Plan contour: octagon plus two wings, symmetric about the centreline.
+    // src: field measurement 2026-09-09, plan sketch — short flat edge at the bow
+    platformBowFlatWidth: 300,
+    // src: field measurement 2026-09-09, plan sketch — short flat edge at the stern
+    platformSternFlatWidth: 400,
+    // src: field measurement 2026-09-09, plan sketch — bow flat out to the wing root, each side
+    platformBowSlopingEdge: 2600,
+    // src: field measurement 2026-09-09, plan sketch — stern flat out to the wing root, each
+    //      side; not equal to the bow edge, so a single octagon diagonal no longer applies
+    platformSternSlopingEdge: 2720,
+    // src: field measurement 2026-09-09, plan sketch — fore-aft depth of the wing at its
+    //      inboard end
+    platformWingRootDepth: 1000,
+    // src: field measurement 2026-09-09, plan sketch — forward edge of the wing, root to tip
+    platformWingTopEdge: 1630,
+    // src: field measurement 2026-09-09, plan sketch — aft edge of the wing, root to tip
+    platformWingBottomEdge: 1530,
+    // src: field measurement 2026-09-09, plan sketch — fore-aft depth at the outboard tip
+    platformWingTipDepth: 200,
+
+    // Oval hatch, located from the platform edges rather than from the column.
+    // src: field measurement 2026-09-09 — oval hatch, straight-line dimension along the
+    //      fore-aft axis; an earlier field report gave 700 mm, the later measurement gave 600 mm
+    platformHatchLengthForeAft: 600,
+    // src: field measurement 2026-09-09 — oval hatch, straight-line dimension athwartships
+    platformHatchWidthAthwart: 400,
+    // src: field measurement 2026-09-09 — forward edge of the hatch to the bow edge of the platform
+    platformHatchToBowEdge: 1700,
+    // src: field measurement 2026-09-09 — aft edge of the hatch to the stern edge of the platform
+    platformHatchToSternEdge: 1140,
+    // src: field measurement 2026-09-09 — aft face of the column to the forward edge of the
+    //      platform hatch, along the centreline; established from the 160 mm ladder standoff
+    //      rather than measured directly, so it is carried as provisional until confirmed
+    columnToHatchClearance: 200,
+
+    // Main gussets under the deck.
+    // src: field measurement 2026-09-09
+    platformGussetCount: 8,
+    // src: field measurement 2026-09-09 — degrees between gussets
+    platformGussetAngularSpacing: 45,
+    // src: field measurement 2026-09-09 — depth at the column on the two athwartships gussets
+    platformGussetDepthAthwart: 1000,
+    // src: field measurement 2026-09-09 — depth at the column on the six smaller gussets
+    platformGussetDepthOthers: 500,
+    // src: field measurement 2026-09-09 — two each side, parallel to the centreline, crossing
+    //      the athwartships gussets at their midpoint
+    platformCrossGussetCount: 4,
+
+    // Lower gussets and the tubular frame they root.
+    // src: field measurement 2026-09-09 — depth at the column
+    platformLowerGussetDepth: 400,
+    // src: field measurement 2026-09-09 — small horizontal plate at the column
+    platformLowerGussetHorizontalPlateSize: 300,
+    // src: field measurement 2026-09-09 — inverted tube pyramids per main tube, largest
+    //      inboard, smallest outboard
+    platformFramePyramidCount: 3,
+
+    // Aft area under the deck.
+    // src: field measurement 2026-09-09 — plates flanking the hatch, running aft to the deck edge
+    platformHatchSidePlateWidth: 300,
+    // src: field measurement 2026-09-09 — light bars in the aft area, layout not yet established
+    platformAftBarWidth: 50,
 
     // --- cage_ladder ---
     // src: field measurement — cage ends below platform deck underside gap
@@ -77,8 +132,9 @@ const CONFIRMED = (() => {
     cageCollarSpokeCount: 6,
     // src: field measurement — straight brackets from cage to column
     cageLadderMastBracketCount: 2,
-    // src: field measurement — steel plates connecting the collar rings to the ladder stiles
-    cageLadderConnectingPlateThickness: 30,
+    // src: field measurement 2026-09-10 — ladder stile flat bar width,
+    //      measured fore-aft, normal to the ladder plane
+    ladderStileWidth: 50,
     // src: field measurement 2026-09-09 — column surface to collar ring
     collarPinLength: COLLAR_PIN_LENGTH,
     // derived from collarPinLength — the pin spans column surface to ring centreline
@@ -186,17 +242,19 @@ const CONFIRMED = (() => {
     combinedCollarProtectorElevation: 3200,
     // src: field measurement — vertical gap from collar ring 1 to unused port bracket
     unusedBracketAboveCollar1: 300,
-    // src: field measurement — vertical gap from protector 2 to light bracket pair 1
-    bracketPair1AboveProtector2: 30,
-    // src: field measurement — vertical gap from protector 3 to light bracket pair 2
-    bracketPair2AboveProtector3: 200,
+    // src: field measurement 2026-09-10 — cage collar ring 1 up to the centre of the
+    //      bracket horizontal tube
+    bracketPair1AboveCollar1: 1300,
+    // src: field measurement 2026-09-10 — cage collar ring 1 up to the centre of the
+    //      bracket horizontal tube
+    bracketPair2AboveCollar1: 2300,
 
     // --- cable_tray ---
     // src: field measurement 2026-09-09 — deck to the bottom of the tray
     cableTrayBottomElevation: 900,
     // src: field measurement 2026-09-09 — tray width
     cableTrayWidth: 250,
-    // src: field measurement 2026-09-09 — points straight to port, horizontal
+    // src: field measurement 2026-09-09 — points straight to starboard, horizontal
     cableTrayBracket1Length: 180,
     // src: field measurement 2026-09-09 — rotated aft of bracket 1
     cableTrayBracket2Length: 200,

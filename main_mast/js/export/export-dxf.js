@@ -3,7 +3,8 @@
  * Three views (front / side / top) in one file, separated along X.
  */
 
-/* global THREE, MastViewer, MastBuilder, CONFIRMED, DRAFT_REGISTRY, UNITS, RENDER_CONFIG */
+/* global THREE, MastViewer, MastBuilder, CONFIRMED, DRAFT_REGISTRY, UNITS, RENDER_CONFIG,
+   COORDINATE_SYSTEM */
 
 const DxfExporter = (() => {
   const MM_PER_SCENE_UNIT = UNITS.SCENE_TO_MM;
@@ -21,6 +22,7 @@ const DxfExporter = (() => {
     'LIGHT_TIERS',
     'CAGE_LADDER',
     'MAST_HOOPS',
+    'CABLE_TRAY',
     'PLATFORM',
     'TOPMAST',
     'ANTENNA_SUPPORTS',
@@ -134,11 +136,12 @@ const DxfExporter = (() => {
    * @returns {{x: number, y: number, z: number}}
    */
   function toMm(v) {
-    return {
+    const ship = COORDINATE_SYSTEM.threeMmToShipMm({
       x: v.x * MM_PER_SCENE_UNIT,
       y: v.y * MM_PER_SCENE_UNIT,
       z: v.z * MM_PER_SCENE_UNIT,
-    };
+    });
+    return ship;
   }
 
   /**
@@ -212,14 +215,17 @@ const DxfExporter = (() => {
    */
   function projectSegment(view, seg) {
     switch (view) {
+      /* Looking from the bow aft: starboard falls on the left of the sheet. */
       case 'front':
-        return { ax: seg.ax, ay: seg.ay, bx: seg.bx, by: seg.by };
+        return { ax: -seg.ay, ay: seg.az, bx: -seg.by, by: seg.bz };
+      /* Looking from starboard: the bow points right. */
       case 'side':
-        return { ax: seg.az, ay: seg.ay, bx: seg.bz, by: seg.by };
-      case 'top':
         return { ax: seg.ax, ay: seg.az, bx: seg.bx, by: seg.bz };
+      /* Plan: starboard to the right, bow up the sheet. */
+      case 'top':
+        return { ax: seg.ay, ay: seg.ax, bx: seg.by, by: seg.bx };
       default:
-        return { ax: seg.ax, ay: seg.ay, bx: seg.bx, by: seg.by };
+        return { ax: seg.ax, ay: seg.az, bx: seg.bx, by: seg.bz };
     }
   }
 

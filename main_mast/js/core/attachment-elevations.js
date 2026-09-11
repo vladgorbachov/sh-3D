@@ -28,8 +28,8 @@ const AttachmentElevations = (() => {
       || c.gussetHeight == null
       || c.combinedCollarProtectorElevation == null
       || c.unusedBracketAboveCollar1 == null
-      || c.bracketPair1AboveProtector2 == null
-      || c.bracketPair2AboveProtector3 == null
+      || c.bracketPair1AboveCollar1 == null
+      || c.bracketPair2AboveCollar1 == null
     ) {
       return null;
     }
@@ -47,8 +47,8 @@ const AttachmentElevations = (() => {
     };
 
     chain.unusedBracket = chain.collar1 + c.unusedBracketAboveCollar1;
-    chain.bracketPair1 = chain.protector2 + c.bracketPair1AboveProtector2;
-    chain.bracketPair2 = chain.protector3 + c.bracketPair2AboveProtector3;
+    chain.bracketPair1 = chain.collar1 + c.bracketPair1AboveCollar1;
+    chain.bracketPair2 = chain.collar1 + c.bracketPair2AboveCollar1;
 
     return chain;
   }

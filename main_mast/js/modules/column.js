@@ -39,7 +39,9 @@ const ColumnModule = (() => {
     const h = scene(GeomBuild.clipTopElevationMm(dHeight.value));
     const r = scene(dDiameter.value / 2);
     const mesh = GeomBuild.mesh(new THREE.CylinderGeometry(r, r, h, RADIAL_SEGMENTS), sources);
-    mesh.position.y = h / 2;
+    /* CylinderGeometry runs along its own Y; the column axis is vertical, along ship Z. */
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.z = h / 2;
     grp.add(mesh);
     return grp;
   }

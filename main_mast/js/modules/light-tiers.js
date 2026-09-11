@@ -6,7 +6,7 @@
  * lanterns + diagonal brace. The brace angle is derived from its measured length.
  */
 
-/* global THREE, CONFIRMED, DRAFT, UNITS, DimResolve, GeomBuild, ModuleMeta, RENDER_CONFIG, AttachmentElevations */
+/* global THREE, CONFIRMED, DRAFT, UNITS, DimResolve, GeomBuild, ModuleMeta, RENDER_CONFIG, AttachmentElevations, COORDINATE_SYSTEM */
 
 const LightTiersModule = (() => {
   const dLanternDia = DimResolve.resolve(null, DRAFT.lanternBodyDia);
@@ -61,8 +61,8 @@ const LightTiersModule = (() => {
   const ATHWART_PLANE_Z = 0; // derived from straight athwartships unused bracket plan
   const NO_LANTERNS_ON_UNUSED = 0; // derived from unused bracket carries no lanterns
 
-  const STARBOARD_SIDE = 1; // derived from +X starboard convention
-  const PORT_SIDE = -1; // derived from −X port convention
+  const ATHWART_STARBOARD = Math.sign(COORDINATE_SYSTEM.STARBOARD_REFERENCE_POINT.y);
+  const ATHWART_PORT = Math.sign(COORDINATE_SYSTEM.PORT_REFERENCE_POINT.y);
   let starboardChainLogged = false; // derived from verification log for first starboard bracket only
 
   const dimMap = {
@@ -101,8 +101,8 @@ const LightTiersModule = (() => {
       'unusedBracketBraceOrigin',
       'unusedBracketDiscMounting',
       'unusedBracketAboveCollar1',
-      'bracketPair1AboveProtector2',
-      'bracketPair2AboveProtector3',
+      'bracketPair1AboveCollar1',
+      'bracketPair2AboveCollar1',
       ...Object.keys(dimMap),
       ...Object.keys(unusedDimMap),
     ],
@@ -138,107 +138,107 @@ const LightTiersModule = (() => {
    * Outboard horizontal direction unit in plan for the given side.
    * Starboard: from +X toward +Z. Port: from −X toward +Z.
    * @param {number} side +1 starboard, −1 port
-   * @returns {{ x: number, z: number }}
+   * @returns {{ y: number, x: number }}
    */
   function outboardPlanUnit(side) {
     const fwdRad = dForwardAngle.value * DEG_TO_RAD;
     return {
-      x: side * Math.cos(fwdRad),
-      z: Math.sin(fwdRad),
+      y: side * Math.cos(fwdRad),
+      x: Math.sin(fwdRad),
     };
   }
 
   /**
    * @param {number} side +1 starboard, −1 port
    * @param {number} reachMm distance from column axis along outboard direction
-   * @param {number} attachYmm
-   * @param {number} [yOffsetMm]
-   * @returns {{ x: number, y: number, z: number }}
+   * @param {number} attachZmm
+   * @param {number} [zOffsetMm]
+   * @returns {{ y: number, z: number, x: number }}
    */
-  function planPointMm(side, reachMm, attachYmm, yOffsetMm = 0) {
+  function planPointMm(side, reachMm, attachZmm, zOffsetMm = 0) {
     const out = outboardPlanUnit(side);
     return {
+      y: out.y * reachMm,
+      z: attachZmm + zOffsetMm,
       x: out.x * reachMm,
-      y: attachYmm + yOffsetMm,
-      z: out.z * reachMm,
     };
   }
 
   /**
-   * @param {{ x: number, y: number, z: number }} a
-   * @param {{ x: number, y: number, z: number }} b
+   * @param {{ y: number, z: number, x: number }} a
+   * @param {{ y: number, z: number, x: number }} b
    * @returns {number}
    */
   function distance3Mm(a, b) {
-    return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    return Math.hypot(b.y - a.y, b.z - a.z, b.x - a.x);
   }
 
   /**
    * Signed outboard reach of a plan point from the column axis along outUnit.
-   * @param {{ x: number, z: number }} p
-   * @param {{ x: number, z: number }} outUnit
+   * @param {{ y: number, x: number }} p
+   * @param {{ y: number, x: number }} outUnit
    * @returns {number}
    */
   function outboardReachMm(p, outUnit) {
-    return p.x * outUnit.x + p.z * outUnit.z;
+    return p.y * outUnit.y + p.x * outUnit.x;
   }
 
   /**
    * Chain points P1–P5 for one lantern bracket, built from column wall outward.
    * The 210 mm above and 230 mm below are measured from the tube surface, not its axis.
    * @param {number} side +1 starboard, −1 port
-   * @param {number} attachYmm bracket elevation at column wall
+   * @param {number} attachZmm bracket elevation at column wall
    * @returns {object}
    */
-  function computeLanternBracketChain(side, attachYmm) {
+  function computeLanternBracketChain(side, attachZmm) {
     const out = outboardPlanUnit(side);
     const wallR = dColumnR.value * HALF;
     const tubeR = dTubeDia.value * HALF;
-    const wall = planPointMm(side, wallR, attachYmm);
-    const p1 = planPointMm(side, wallR + dTubeLen.value, attachYmm);
-    const p2 = { x: p1.x, y: p1.y + tubeR + dStrapAbove.value, z: p1.z };
-    const p3 = { x: p1.x, y: p1.y - tubeR - dStrapBelow.value, z: p1.z };
+    const wall = planPointMm(side, wallR, attachZmm);
+    const p1 = planPointMm(side, wallR + dTubeLen.value, attachZmm);
+    const p2 = { y: p1.y, z: p1.z + tubeR + dStrapAbove.value, x: p1.x };
+    const p3 = { y: p1.y, z: p1.z - tubeR - dStrapBelow.value, x: p1.x };
     const p4 = {
+      y: p2.y + out.y * dStrapReturn.value,
+      z: p2.z,
       x: p2.x + out.x * dStrapReturn.value,
-      y: p2.y,
-      z: p2.z + out.z * dStrapReturn.value,
     };
     const p5 = {
+      y: p3.y + out.y * dStrapReturn.value,
+      z: p3.z,
       x: p3.x + out.x * dStrapReturn.value,
-      y: p3.y,
-      z: p3.z + out.z * dStrapReturn.value,
     };
-    return { wall, p1, p2, p3, p4, p5, out, side, attachYmm, tubeR, strapTotalMm: p2.y - p3.y };
+    return { wall, p1, p2, p3, p4, p5, out, side, attachZmm, tubeR, strapTotalMm: p2.z - p3.z };
   }
 
   /**
    * Plate centre when sitting on top of a horizontal return ending at returnEnd.
-   * @param {{ x: number, y: number, z: number }} returnEndMm P4 or P5
-   * @returns {{ x: number, y: number, z: number }}
+   * @param {{ y: number, z: number, x: number }} returnEndMm P4 or P5
+   * @returns {{ y: number, z: number, x: number }}
    */
   function plateCenterOnReturnMm(returnEndMm) {
     return {
+      y: returnEndMm.y,
+      z: returnEndMm.z + dStrapT.value * HALF + dPlateT.value * HALF,
       x: returnEndMm.x,
-      y: returnEndMm.y + dStrapT.value * HALF + dPlateT.value * HALF,
-      z: returnEndMm.z,
     };
   }
 
   /**
    * Return-bar top surface at its outboard end.
-   * @param {{ x: number, y: number, z: number }} returnEndMm
-   * @returns {{ x: number, y: number, z: number }}
+   * @param {{ y: number, z: number, x: number }} returnEndMm
+   * @returns {{ y: number, z: number, x: number }}
    */
   function returnTopAtEndMm(returnEndMm) {
     return {
+      y: returnEndMm.y,
+      z: returnEndMm.z + dStrapT.value * HALF,
       x: returnEndMm.x,
-      y: returnEndMm.y + dStrapT.value * HALF,
-      z: returnEndMm.z,
     };
   }
 
   /**
-   * @param {{ x: number, y: number, z: number }} p mm
+   * @param {{ y: number, z: number, x: number }} p mm
    * @returns {THREE.Vector3}
    */
   function toVec(p) {
@@ -248,8 +248,8 @@ const LightTiersModule = (() => {
   /**
    * Horizontal round tube from the column wall out to the strap foot at P1.
    * @param {THREE.Group} grp
-   * @param {{ x: number, y: number, z: number }} wallMm
-   * @param {{ x: number, y: number, z: number }} strapFootMm
+   * @param {{ y: number, z: number, x: number }} wallMm
+   * @param {{ y: number, z: number, x: number }} strapFootMm
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
   function addHorizontalTube(grp, wallMm, strapFootMm, sources) {
@@ -267,15 +267,15 @@ const LightTiersModule = (() => {
   /**
    * Flat bar segment between two chain points (strap stem or horizontal return).
    * @param {THREE.Group} grp
-   * @param {{ x: number, y: number, z: number }} startMm
-   * @param {{ x: number, y: number, z: number }} endMm
+   * @param {{ y: number, z: number, x: number }} startMm
+   * @param {{ y: number, z: number, x: number }} endMm
    * @param {Array<'confirmed'|'draft'|null>} sources
    */
   function addFlatBarSegment(grp, startMm, endMm, sources) {
-    const dx = endMm.x - startMm.x;
-    const dy = endMm.y - startMm.y;
-    const dz = endMm.z - startMm.z;
-    const lenMm = Math.hypot(dx, dy, dz);
+    const dFwd = endMm.x - startMm.x;
+    const dStb = endMm.y - startMm.y;
+    const dUp = endMm.z - startMm.z;
+    const lenMm = Math.hypot(dFwd, dStb, dUp);
     if (lenMm < UNITS.GEOMETRY_EPSILON) {
       return;
     }
@@ -289,7 +289,7 @@ const LightTiersModule = (() => {
       scene((startMm.y + endMm.y) * HALF),
       scene((startMm.z + endMm.z) * HALF)
     );
-    const dir = new THREE.Vector3(dx, dy, dz).normalize();
+    const dir = new THREE.Vector3(dFwd, dStb, dUp).normalize();
     bar.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
     bar.userData.partSection = 'flat_bar';
     bar.userData.chainStart = { ...startMm };
@@ -313,14 +313,14 @@ const LightTiersModule = (() => {
   /**
    * Horizontal plate with normal pointing up (+Y), sitting on a return end point.
    * @param {THREE.Group} grp
-   * @param {{ x: number, y: number, z: number }} returnEndMm P4 or P5
+   * @param {{ y: number, z: number, x: number }} returnEndMm P4 or P5
    * @param {Array<'confirmed'|'draft'|null>} sources
    * @returns {THREE.Mesh}
    */
   function addHorizontalPlate(grp, returnEndMm, sources) {
     const centreMm = plateCenterOnReturnMm(returnEndMm);
     const plate = GeomBuild.mesh(
-      new THREE.BoxGeometry(scene(dPlateSize.value), scene(dPlateT.value), scene(dPlateSize.value)),
+      new THREE.BoxGeometry(scene(dPlateSize.value), scene(dPlateSize.value), scene(dPlateT.value)),
       sources
     );
     plate.position.set(scene(centreMm.x), scene(centreMm.y), scene(centreMm.z));
@@ -334,17 +334,17 @@ const LightTiersModule = (() => {
 
   /**
    * @param {THREE.Group} grp
-   * @param {{ x: number, y: number, z: number }} returnEndMm P4 or P5
+   * @param {{ y: number, z: number, x: number }} returnEndMm P4 or P5
    * @param {Array<'confirmed'|'draft'|null>} sources
-   * @returns {{ x: number, y: number, z: number }}
+   * @returns {{ y: number, z: number, x: number }}
    */
   function addLanternOnPlate(grp, returnEndMm, sources) {
     const plateCentre = plateCenterOnReturnMm(returnEndMm);
-    const plateTopY = plateCentre.y + dPlateT.value * HALF;
+    const plateTopY = plateCentre.z + dPlateT.value * HALF;
     const lanternCentre = {
+      y: plateCentre.y,
+      z: plateTopY + dLanternH.value * HALF,
       x: plateCentre.x,
-      y: plateTopY + dLanternH.value * HALF,
-      z: plateCentre.z,
     };
     const lantern = GeomBuild.mesh(
       new THREE.CylinderGeometry(
@@ -355,6 +355,8 @@ const LightTiersModule = (() => {
       ),
       sources
     );
+    /* CylinderGeometry runs along its own Y; a lantern stands upright, along ship Z. */
+    lantern.rotation.x = Math.PI / 2;
     lantern.position.set(scene(lanternCentre.x), scene(lanternCentre.y), scene(lanternCentre.z));
     lantern.userData.lanternBaseY = plateTopY;
     lantern.userData.plateTopY = plateTopY;
@@ -375,8 +377,8 @@ const LightTiersModule = (() => {
     const { p1, tubeR } = chain;
     const runMm = dTubeLen.value;
     const dropMm = braceDropMm(dBraceLen.value, runMm, 'lantern bracket diagonal brace');
-    const upper = { x: p1.x, y: p1.y - tubeR, z: p1.z };
-    const lower = planPointMm(side, dColumnR.value * HALF, upper.y - dropMm);
+    const upper = { y: p1.y, z: p1.z - tubeR, x: p1.x };
+    const lower = planPointMm(side, dColumnR.value * HALF, upper.z - dropMm);
 
     const brace = GeomBuild.pipe(toVec(upper), toVec(lower), scene(dBraceDia.value / 2), sources);
     brace.userData.partSection = 'round_tube';
@@ -389,8 +391,8 @@ const LightTiersModule = (() => {
 
   /**
    * @param {string} label
-   * @param {{ x: number, y: number, z: number }} a
-   * @param {{ x: number, y: number, z: number }} b
+   * @param {{ y: number, z: number, x: number }} a
+   * @param {{ y: number, z: number, x: number }} b
    * @returns {{ label: string, gapMm: number }}
    */
   function checkChainJunction(label, a, b) {
@@ -417,28 +419,28 @@ const LightTiersModule = (() => {
     const upperReturnTop = returnTopAtEndMm(p4);
     const lowerReturnTop = returnTopAtEndMm(p5);
     const upperPlateBottom = {
+      y: upperPlateCentre.y,
+      z: upperPlateCentre.z - dPlateT.value * HALF,
       x: upperPlateCentre.x,
-      y: upperPlateCentre.y - dPlateT.value * HALF,
-      z: upperPlateCentre.z,
     };
     const lowerPlateBottom = {
+      y: lowerPlateCentre.y,
+      z: lowerPlateCentre.z - dPlateT.value * HALF,
       x: lowerPlateCentre.x,
-      y: lowerPlateCentre.y - dPlateT.value * HALF,
-      z: lowerPlateCentre.z,
     };
     const upperPlateTop = {
+      y: upperPlateCentre.y,
+      z: upperPlateCentre.z + dPlateT.value * HALF,
       x: upperPlateCentre.x,
-      y: upperPlateCentre.y + dPlateT.value * HALF,
-      z: upperPlateCentre.z,
     };
     const lowerPlateTop = {
+      y: lowerPlateCentre.y,
+      z: lowerPlateCentre.z + dPlateT.value * HALF,
       x: lowerPlateCentre.x,
-      y: lowerPlateCentre.y + dPlateT.value * HALF,
-      z: lowerPlateCentre.z,
     };
-    const lanternUpperBase = { x: p4.x, y: upperPlateTop.y, z: p4.z };
-    const lanternLowerBase = { x: p5.x, y: lowerPlateTop.y, z: p5.z };
-    const tubeUnderside = { x: p1.x, y: p1.y - tubeR, z: p1.z };
+    const lanternUpperBase = { y: p4.y, z: upperPlateTop.z, x: p4.x };
+    const lanternLowerBase = { y: p5.y, z: lowerPlateTop.z, x: p5.x };
+    const tubeUnderside = { y: p1.y, z: p1.z - tubeR, x: p1.x };
 
     const junctions = [
       checkChainJunction('tube end → vertical strap (P1)', p1, p1),
@@ -484,23 +486,23 @@ const LightTiersModule = (() => {
       );
     }
 
-    if (Math.abs(upperPlateCentre.x - lowerPlateCentre.x) > PLATE_XZ_TOLERANCE_MM
-      || Math.abs(upperPlateCentre.z - lowerPlateCentre.z) > PLATE_XZ_TOLERANCE_MM) {
+    if (Math.abs(upperPlateCentre.y - lowerPlateCentre.y) > PLATE_XZ_TOLERANCE_MM
+      || Math.abs(upperPlateCentre.x - lowerPlateCentre.x) > PLATE_XZ_TOLERANCE_MM) {
       console.error(
-        `[light_tiers] lantern bracket plates must share X and Z — upper (${upperPlateCentre.x.toFixed(1)}, `
-        + `${upperPlateCentre.z.toFixed(1)}) lower (${lowerPlateCentre.x.toFixed(1)}, `
-        + `${lowerPlateCentre.z.toFixed(1)})`
+        `[light_tiers] lantern bracket plates must share X and Z — upper (${upperPlateCentre.y.toFixed(1)}, `
+        + `${upperPlateCentre.x.toFixed(1)}) lower (${lowerPlateCentre.y.toFixed(1)}, `
+        + `${lowerPlateCentre.x.toFixed(1)})`
       );
     }
 
-    const wallDist = Math.hypot(braceEnds.lower.x, braceEnds.lower.z);
+    const wallDist = Math.hypot(braceEnds.lower.y, braceEnds.lower.x);
     if (Math.abs(wallDist - dColumnR.value * HALF) > BRACE_WALL_TOLERANCE_MM) {
       console.error(
         `[light_tiers] diagonal brace lower end must touch column wall `
         + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value * HALF).toFixed(1)} mm)`
       );
     }
-    if (braceEnds.lower.y >= braceEnds.upper.y) {
+    if (braceEnds.lower.z >= braceEnds.upper.z) {
       console.error('[light_tiers] diagonal brace lower end must be below its upper end');
     }
 
@@ -548,14 +550,14 @@ const LightTiersModule = (() => {
   /**
    * Connected lantern bracket built part-by-part from P1 outward.
    * @param {number} side +1 starboard, −1 port
-   * @param {number} attachYmm
+   * @param {number} attachZmm
    * @param {boolean} withLanterns
    * @param {Array<'confirmed'|'draft'|null>} sources
    * @returns {{ group: THREE.Group, lanternCount: number, plateCentres: Array<object>, braceEnds: object|null }}
    */
-  function buildLanternBracket(side, attachYmm, withLanterns, sources) {
+  function buildLanternBracket(side, attachZmm, withLanterns, sources) {
     const grp = new THREE.Group();
-    const chain = computeLanternBracketChain(side, attachYmm);
+    const chain = computeLanternBracketChain(side, attachZmm);
     const { wall, p1, p4, p5 } = chain;
 
     addHorizontalTube(grp, wall, p1, sources);
@@ -573,7 +575,7 @@ const LightTiersModule = (() => {
     const braceEnds = addDiagonalBrace(grp, side, chain, sources);
     const junctions = validateLanternBracketChain(chain, braceEnds);
 
-    if (side === STARBOARD_SIDE && !starboardChainLogged) {
+    if (side === ATHWART_STARBOARD && !starboardChainLogged) {
       starboardChainLogged = true;
       logLanternBracketChain(chain, braceEnds);
       logLanternBracketJunctions(junctions);
@@ -588,10 +590,10 @@ const LightTiersModule = (() => {
       lanternCount: withLanterns ? LANTERNS_PER_ACTIVE_BRACKET : 0,
       plateCentres: withLanterns
         ? [{
-          side: side > 0 ? 'starboard' : 'port',
+          side: side === ATHWART_STARBOARD ? 'starboard' : 'port',
           upper: upperPlateCentre,
           lower: lowerPlateCentre,
-          attachY: attachYmm,
+          attachZ: attachZmm,
         }]
         : [],
       braceEnds,
@@ -600,52 +602,52 @@ const LightTiersModule = (() => {
 
   /**
    * Starboard lantern bracket — tube toward +X, rotated toward bow.
-   * @param {number} attachYmm
+   * @param {number} attachZmm
    * @param {Array<'confirmed'|'draft'|null>} sources
    * @returns {{ group: THREE.Group, lanternCount: number, plateCentres: Array<object>, braceEnds: object|null }}
    */
-  function buildBracketStarboard(attachYmm, sources) {
-    return buildLanternBracket(STARBOARD_SIDE, attachYmm, true, sources);
+  function buildBracketStarboard(attachZmm, sources) {
+    return buildLanternBracket(ATHWART_STARBOARD, attachZmm, true, sources);
   }
 
   /**
    * Port lantern bracket — true mirror of starboard via explicit side parameter.
-   * @param {number} attachYmm
+   * @param {number} attachZmm
    * @param {Array<'confirmed'|'draft'|null>} sources
    * @returns {{ group: THREE.Group, lanternCount: number, plateCentres: Array<object>, braceEnds: object|null }}
    */
-  function buildBracketPort(attachYmm, sources) {
-    return buildLanternBracket(PORT_SIDE, attachYmm, true, sources);
+  function buildBracketPort(attachZmm, sources) {
+    return buildLanternBracket(ATHWART_PORT, attachZmm, true, sources);
   }
 
   /**
    * Athwartships side sign for the unused bracket from confirmed unusedBracketSide.
-   * @returns {number} PORT_SIDE or STARBOARD_SIDE
+   * @returns {number} ATHWART_PORT or ATHWART_STARBOARD
    */
   function unusedAthwartSign() {
     if (dUnusedSide.value === 'port') {
-      return PORT_SIDE;
+      return ATHWART_PORT;
     }
     if (dUnusedSide.value === 'starboard') {
-      return STARBOARD_SIDE;
+      return ATHWART_STARBOARD;
     }
     console.error(
       `[light_tiers] unusedBracketSide must be "port" or "starboard", got "${dUnusedSide.value}"`
     );
-    return PORT_SIDE;
+    return ATHWART_PORT;
   }
 
   /**
    * Unused-bracket point straight athwartships (no bow rotation).
    * @param {number} reachMm distance from column axis along unusedBracketSide
    * @param {number} yMm
-   * @returns {{ x: number, y: number, z: number }}
+   * @returns {{ y: number, z: number, x: number }}
    */
   function unusedAthwartPointMm(reachMm, yMm) {
     return {
-      x: unusedAthwartSign() * reachMm,
-      y: yMm,
-      z: ATHWART_PLANE_Z,
+      y: unusedAthwartSign() * reachMm,
+      z: yMm,
+      x: ATHWART_PLANE_Z,
     };
   }
 
@@ -654,7 +656,7 @@ const LightTiersModule = (() => {
    * @param {number} reachMm
    * @param {number} tubeEndYmm cross tube end face elevation
    * @param {number} outwardMm signed offset (+ up, − down)
-   * @returns {{ x: number, y: number, z: number }}
+   * @returns {{ y: number, z: number, x: number }}
    */
   function unusedDiscCentreMm(reachMm, tubeEndYmm, outwardMm) {
     return unusedAthwartPointMm(reachMm, tubeEndYmm + outwardMm);
@@ -677,6 +679,8 @@ const LightTiersModule = (() => {
       ),
       sources
     );
+    /* Disc faces up: its cylinder axis is vertical, along ship Z. */
+    disc.rotation.x = Math.PI / 2;
     disc.position.set(scene(centreMm.x), scene(centreMm.y), scene(centreMm.z));
     disc.userData.discCentre = { ...centreMm };
     disc.userData.partSection = 'flat_disc';
@@ -689,16 +693,11 @@ const LightTiersModule = (() => {
   /**
    * Unused port bracket — main tube, vertical cross tube T, two discs, midpoint diagonal brace.
    * Straight athwartships; no lightBracketForwardAngle rotation.
-   * @param {number} attachYmm
+   * @param {number} attachZmm
    * @param {Array<'confirmed'|'draft'|null>} sources
    * @returns {{ group: THREE.Group, lanternCount: number, plateCentres: Array<object>, discCentres: object|null }}
    */
-  function buildBracketUnused(attachYmm, sources) {
-    if (dUnusedSide.value !== 'port') {
-      console.error(
-        `[light_tiers] unusedBracketSide is "${dUnusedSide.value}" — unused bracket must be built on port (-X)`
-      );
-    }
+  function buildBracketUnused(attachZmm, sources) {
     if (dUnusedBraceOrigin.value !== MAIN_TUBE_MIDPOINT_ORIGIN) {
       console.error(
         `[light_tiers] unusedBracketBraceOrigin must be "${MAIN_TUBE_MIDPOINT_ORIGIN}", `
@@ -722,11 +721,11 @@ const LightTiersModule = (() => {
     const crossHalf = dUnusedCrossLen.value * HALF;
     const discHalfT = dUnusedDiscT.value * HALF;
 
-    const wall = unusedAthwartPointMm(wallR, attachYmm);
-    const outboardEnd = unusedAthwartPointMm(mainReach, attachYmm);
-    const mainMid = unusedAthwartPointMm(wallR + dUnusedMainLen.value * HALF, attachYmm);
-    const crossTopEnd = unusedAthwartPointMm(mainReach, attachYmm + crossHalf);
-    const crossBottomEnd = unusedAthwartPointMm(mainReach, attachYmm - crossHalf);
+    const wall = unusedAthwartPointMm(wallR, attachZmm);
+    const outboardEnd = unusedAthwartPointMm(mainReach, attachZmm);
+    const mainMid = unusedAthwartPointMm(wallR + dUnusedMainLen.value * HALF, attachZmm);
+    const crossTopEnd = unusedAthwartPointMm(mainReach, attachZmm + crossHalf);
+    const crossBottomEnd = unusedAthwartPointMm(mainReach, attachZmm - crossHalf);
 
     const mainTube = GeomBuild.pipe(toVec(wall), toVec(outboardEnd), mainR, sources);
     mainTube.userData.partSection = 'round_tube';
@@ -740,8 +739,8 @@ const LightTiersModule = (() => {
     crossTube.userData.crossBottomEnd = { ...crossBottomEnd };
     grp.add(crossTube);
 
-    const upperDiscCentre = unusedDiscCentreMm(mainReach, crossTopEnd.y, discHalfT);
-    const lowerDiscCentre = unusedDiscCentreMm(mainReach, crossBottomEnd.y, -discHalfT);
+    const upperDiscCentre = unusedDiscCentreMm(mainReach, crossTopEnd.z, discHalfT);
+    const lowerDiscCentre = unusedDiscCentreMm(mainReach, crossBottomEnd.z, -discHalfT);
     addUnusedDisc(grp, upperDiscCentre, sources);
     addUnusedDisc(grp, lowerDiscCentre, sources);
 
@@ -749,12 +748,12 @@ const LightTiersModule = (() => {
     const dropMm = braceDropMm(dUnusedBraceLen.value, runMm, 'unused bracket diagonal brace');
     const braceAngleDeg = Math.atan2(dropMm, runMm) * RAD_TO_DEG;
     const braceOrigin = {
+      y: mainMid.y,
+      z: mainMid.z - dUnusedMainDia.value * HALF,
       x: mainMid.x,
-      y: mainMid.y - dUnusedMainDia.value * HALF,
-      z: mainMid.z,
     };
     const braceUpper = { ...braceOrigin };
-    const braceLower = unusedAthwartPointMm(wallR, braceUpper.y - dropMm);
+    const braceLower = unusedAthwartPointMm(wallR, braceUpper.z - dropMm);
 
     const brace = GeomBuild.pipe(toVec(braceUpper), toVec(braceLower), braceR, sources);
     brace.userData.partSection = 'round_tube';
@@ -776,7 +775,7 @@ const LightTiersModule = (() => {
       braceUpper,
       braceLower,
       braceAngleDeg,
-      attachY: attachYmm,
+      attachZ: attachZmm,
       discMounting: END_FACE_DISC_MOUNTING,
     };
 
@@ -800,43 +799,43 @@ const LightTiersModule = (() => {
 
     const {
       wall, outboardEnd, mainMid, crossTopEnd, crossBottomEnd,
-      upperDiscCentre, lowerDiscCentre, braceOrigin, braceUpper, braceLower, attachY,
+      upperDiscCentre, lowerDiscCentre, braceOrigin, braceUpper, braceLower, attachZ,
     } = geom;
 
-    if (Math.abs(wall.y - outboardEnd.y) > MAIN_TUBE_LEVEL_TOLERANCE_MM) {
+    if (Math.abs(wall.z - outboardEnd.z) > MAIN_TUBE_LEVEL_TOLERANCE_MM) {
       console.error('[light_tiers] unused bracket main tube must be horizontal');
     }
-    if (dUnusedSide.value === 'port' && outboardEnd.x >= 0) {
+    const expectedSide = dUnusedSide.value;
+    const actualSide = COORDINATE_SYSTEM.athwartshipsFromPoint(outboardEnd);
+    if (actualSide !== expectedSide) {
       console.error(
-        `[light_tiers] unused bracket main tube outboard end must have negative X, got ${outboardEnd.x.toFixed(1)} mm`
+        `[light_tiers] unused bracket main tube outboard end is on the wrong side for `
+        + `"${expectedSide}": Y ${outboardEnd.z.toFixed(1)} mm (${actualSide})`
       );
     }
-    if (dUnusedSide.value === 'starboard' && outboardEnd.x <= 0) {
+    if (
+      COORDINATE_SYSTEM.athwartshipsFromPoint(upperDiscCentre) !== expectedSide
+      || COORDINATE_SYSTEM.athwartshipsFromPoint(lowerDiscCentre) !== expectedSide
+    ) {
       console.error(
-        `[light_tiers] unused bracket main tube outboard end must have positive X, got ${outboardEnd.x.toFixed(1)} mm`
+        `[light_tiers] unused bracket disc centres are on the wrong side for "${dUnusedSide.value}"`
       );
-    }
-    if (dUnusedSide.value === 'port' && (upperDiscCentre.x >= 0 || lowerDiscCentre.x >= 0)) {
-      console.error('[light_tiers] unused port bracket disc centres must have negative X');
-    }
-    if (dUnusedSide.value === 'starboard' && (upperDiscCentre.x <= 0 || lowerDiscCentre.x <= 0)) {
-      console.error('[light_tiers] unused starboard bracket disc centres must have positive X');
     }
 
-    if (Math.abs(crossTopEnd.x - outboardEnd.x) > CROSS_TUBE_COINCIDE_TOLERANCE_MM
-      || Math.abs(crossTopEnd.z - outboardEnd.z) > CROSS_TUBE_COINCIDE_TOLERANCE_MM) {
+    if (Math.abs(crossTopEnd.y - outboardEnd.y) > CROSS_TUBE_COINCIDE_TOLERANCE_MM
+      || Math.abs(crossTopEnd.x - outboardEnd.x) > CROSS_TUBE_COINCIDE_TOLERANCE_MM) {
       console.error('[light_tiers] unused cross tube top must meet the main tube outboard end plane');
     }
-    const crossMidY = (crossTopEnd.y + crossBottomEnd.y) * HALF;
-    if (Math.abs(crossMidY - attachY) > CROSS_TUBE_COINCIDE_TOLERANCE_MM
-      || Math.abs(crossTopEnd.x - crossBottomEnd.x) > CROSS_TUBE_COINCIDE_TOLERANCE_MM) {
+    const crossMidY = (crossTopEnd.z + crossBottomEnd.z) * HALF;
+    if (Math.abs(crossMidY - attachZ) > CROSS_TUBE_COINCIDE_TOLERANCE_MM
+      || Math.abs(crossTopEnd.y - crossBottomEnd.y) > CROSS_TUBE_COINCIDE_TOLERANCE_MM) {
       console.error('[light_tiers] unused cross tube must be vertical at the main tube outboard end');
     }
 
     const crossHalfLen = dUnusedCrossLen.value * HALF;
     const expectedDiscOffset = crossHalfLen + dUnusedDiscT.value * HALF;
-    const upDist = upperDiscCentre.y - attachY;
-    const downDist = attachY - lowerDiscCentre.y;
+    const upDist = upperDiscCentre.z - attachZ;
+    const downDist = attachZ - lowerDiscCentre.z;
     if (Math.abs(upDist - expectedDiscOffset) > DISC_SYMMETRY_TOLERANCE_MM
       || Math.abs(downDist - expectedDiscOffset) > DISC_SYMMETRY_TOLERANCE_MM) {
       console.error(
@@ -851,22 +850,22 @@ const LightTiersModule = (() => {
       );
     }
 
-    const upperDiscBottomY = upperDiscCentre.y - dUnusedDiscT.value * HALF;
-    const lowerDiscTopY = lowerDiscCentre.y + dUnusedDiscT.value * HALF;
-    if (Math.abs(upperDiscBottomY - crossTopEnd.y) > DISC_END_FACE_TOLERANCE_MM) {
+    const upperDiscBottomY = upperDiscCentre.z - dUnusedDiscT.value * HALF;
+    const lowerDiscTopY = lowerDiscCentre.z + dUnusedDiscT.value * HALF;
+    if (Math.abs(upperDiscBottomY - crossTopEnd.z) > DISC_END_FACE_TOLERANCE_MM) {
       console.error('[light_tiers] upper disc must cap the cross tube top end face flush');
     }
-    if (Math.abs(lowerDiscTopY - crossBottomEnd.y) > DISC_END_FACE_TOLERANCE_MM) {
+    if (Math.abs(lowerDiscTopY - crossBottomEnd.z) > DISC_END_FACE_TOLERANCE_MM) {
       console.error('[light_tiers] lower disc must cap the cross tube bottom end face flush');
     }
-    if (upperDiscBottomY < crossTopEnd.y - DISC_TUBE_CLEARANCE_MM) {
+    if (upperDiscBottomY < crossTopEnd.z - DISC_TUBE_CLEARANCE_MM) {
       console.error('[light_tiers] cross tube must not pass through the upper end-face disc');
     }
-    if (lowerDiscTopY > crossBottomEnd.y + DISC_TUBE_CLEARANCE_MM) {
+    if (lowerDiscTopY > crossBottomEnd.z + DISC_TUBE_CLEARANCE_MM) {
       console.error('[light_tiers] cross tube must not pass through the lower end-face disc');
     }
 
-    const up = new THREE.Vector3(0, 1, 0);
+    const up = new THREE.Vector3(0, 0, 1);
     const normal = new THREE.Vector3();
     const cosTol = Math.cos(NORMAL_UP_TOLERANCE_DEG * DEG_TO_RAD);
     unusedGroup.traverse((obj) => {
@@ -878,19 +877,19 @@ const LightTiersModule = (() => {
       }
     });
 
-    const wallDist = Math.hypot(braceLower.x, braceLower.z);
+    const wallDist = Math.hypot(braceLower.y, braceLower.x);
     if (Math.abs(wallDist - dColumnR.value * HALF) > BRACE_WALL_TOLERANCE_MM) {
       console.error(
         `[light_tiers] unused bracket brace lower end must touch column wall `
         + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value * HALF).toFixed(1)} mm)`
       );
     }
-    if (braceLower.y >= braceUpper.y) {
+    if (braceLower.z >= braceUpper.z) {
       console.error('[light_tiers] unused bracket brace lower end must be below its upper end');
     }
 
-    const planDistToMid = Math.hypot(braceOrigin.x - mainMid.x, braceOrigin.z - mainMid.z);
-    const planDistToOutboard = Math.hypot(braceOrigin.x - outboardEnd.x, braceOrigin.z - outboardEnd.z);
+    const planDistToMid = Math.hypot(braceOrigin.y - mainMid.y, braceOrigin.x - mainMid.x);
+    const planDistToOutboard = Math.hypot(braceOrigin.y - outboardEnd.y, braceOrigin.x - outboardEnd.x);
     if (planDistToMid > BRACE_ORIGIN_TOLERANCE_MM) {
       console.error(
         `[light_tiers] unused bracket brace must start at main tube midpoint plan `
@@ -900,7 +899,7 @@ const LightTiersModule = (() => {
     if (planDistToOutboard <= planDistToMid) {
       console.error('[light_tiers] unused bracket brace origin must be at midpoint, not outboard end');
     }
-    if (braceOrigin.y >= mainMid.y) {
+    if (braceOrigin.z >= mainMid.z) {
       console.error('[light_tiers] unused bracket brace must start on the underside of the main tube');
     }
   }
@@ -933,14 +932,14 @@ const LightTiersModule = (() => {
    * @param {Array<{ label: string, upper: object, lower: object }>} plateCentreReport
    */
   function validateBuiltBrackets(root, plateCentreReport) {
-    const up = new THREE.Vector3(0, 1, 0);
+    const up = new THREE.Vector3(0, 0, 1);
     const normal = new THREE.Vector3();
     const cosTol = Math.cos(NORMAL_UP_TOLERANCE_DEG * DEG_TO_RAD);
 
     root.traverse((obj) => {
       if (!obj.userData || obj.userData.plateRole !== 'lantern_mount') return;
       obj.updateMatrixWorld(true);
-      normal.set(0, 1, 0).applyQuaternion(obj.quaternion).normalize();
+      normal.set(0, 0, 1).applyQuaternion(obj.quaternion).normalize();
       if (normal.dot(up) < cosTol) {
         console.error(
           `[light_tiers] lantern plate normal tilted ${(Math.acos(normal.dot(up)) / DEG_TO_RAD).toFixed(1)}° `
@@ -968,26 +967,26 @@ const LightTiersModule = (() => {
       });
 
       if (centres.length === LANTERNS_PER_ACTIVE_BRACKET) {
-        centres.sort((a, b) => b.y - a.y);
+        centres.sort((a, b) => b.z - a.z);
         const upper = centres[0];
         const lower = centres[1];
 
-        if (Math.abs(upper.x - lower.x) > PLATE_XZ_TOLERANCE_MM
-          || Math.abs(upper.z - lower.z) > PLATE_XZ_TOLERANCE_MM) {
+        if (Math.abs(upper.y - lower.y) > PLATE_XZ_TOLERANCE_MM
+          || Math.abs(upper.x - lower.x) > PLATE_XZ_TOLERANCE_MM) {
           console.error(
-            `[light_tiers] lantern bracket plates must share X and Z — upper (${upper.x.toFixed(1)}, ${upper.z.toFixed(1)}) `
-            + `lower (${lower.x.toFixed(1)}, ${lower.z.toFixed(1)})`
+            `[light_tiers] lantern bracket plates must share X and Z — upper (${upper.y.toFixed(1)}, ${upper.x.toFixed(1)}) `
+            + `lower (${lower.y.toFixed(1)}, ${lower.x.toFixed(1)})`
           );
         }
-        if (upper.y <= lower.y) {
+        if (upper.z <= lower.z) {
           console.error('[light_tiers] lantern bracket upper plate must be above lower plate');
         }
 
         const label = child.userData.bracketLabel || '';
-        if (label.includes('starboard') && (upper.x <= 0 || lower.x <= 0)) {
+        if (label.includes('starboard') && (upper.y <= 0 || lower.y <= 0)) {
           console.error('[light_tiers] starboard bracket plate centres must have positive X');
         }
-        if (label.includes('port pair') && (upper.x >= 0 || lower.x >= 0)) {
+        if (label.includes('port pair') && (upper.y >= 0 || lower.y >= 0)) {
           console.error('[light_tiers] port bracket plate centres must have negative X');
         }
       }
@@ -1006,14 +1005,14 @@ const LightTiersModule = (() => {
         }
       });
       if (braceLower && braceUpper) {
-        const wallDist = Math.hypot(braceLower.x, braceLower.z);
+        const wallDist = Math.hypot(braceLower.y, braceLower.x);
         if (Math.abs(wallDist - dColumnR.value * HALF) > BRACE_WALL_TOLERANCE_MM) {
           console.error(
             `[light_tiers] diagonal brace lower end must touch column wall `
             + `(radius ${wallDist.toFixed(1)} mm, expected ${(dColumnR.value * HALF).toFixed(1)} mm)`
           );
         }
-        if (braceLower.y >= braceUpper.y) {
+        if (braceLower.z >= braceUpper.z) {
           console.error('[light_tiers] diagonal brace lower end must be below its upper end');
         }
       }
@@ -1029,16 +1028,16 @@ const LightTiersModule = (() => {
       { stbd: pair2Stbd, port: pair2Port, name: 'pair 2' },
     ].forEach(({ stbd, port, name }) => {
       if (!stbd || !port) return;
-      if (Math.abs(stbd.upper.x + port.upper.x) > MIRROR_X_TOLERANCE_MM) {
+      if (Math.abs(stbd.upper.y + port.upper.y) > MIRROR_X_TOLERANCE_MM) {
         console.error(
           `[light_tiers] ${name} upper plate X not mirrored `
-          + `(starboard ${stbd.upper.x.toFixed(1)}, port ${port.upper.x.toFixed(1)})`
+          + `(starboard ${stbd.upper.y.toFixed(1)}, port ${port.upper.y.toFixed(1)})`
         );
       }
-      if (Math.abs(stbd.lower.x + port.lower.x) > MIRROR_X_TOLERANCE_MM) {
+      if (Math.abs(stbd.lower.y + port.lower.y) > MIRROR_X_TOLERANCE_MM) {
         console.error(
           `[light_tiers] ${name} lower plate X not mirrored `
-          + `(starboard ${stbd.lower.x.toFixed(1)}, port ${port.lower.x.toFixed(1)})`
+          + `(starboard ${stbd.lower.y.toFixed(1)}, port ${port.lower.y.toFixed(1)})`
         );
       }
     });
@@ -1115,18 +1114,18 @@ const LightTiersModule = (() => {
     let unusedBraceAngleDeg = null;
 
     const placements = [
-      { label: 'starboard pair 1', build: buildBracketStarboard, y: chain.bracketPair1 },
-      { label: 'port pair 1', build: buildBracketPort, y: chain.bracketPair1 },
-      { label: 'starboard pair 2', build: buildBracketStarboard, y: chain.bracketPair2 },
-      { label: 'port pair 2', build: buildBracketPort, y: chain.bracketPair2 },
-      { label: 'unused port', build: buildBracketUnused, y: chain.unusedBracket },
+      { label: 'starboard pair 1', build: buildBracketStarboard, z: chain.bracketPair1 },
+      { label: 'port pair 1', build: buildBracketPort, z: chain.bracketPair1 },
+      { label: 'starboard pair 2', build: buildBracketStarboard, z: chain.bracketPair2 },
+      { label: 'port pair 2', build: buildBracketPort, z: chain.bracketPair2 },
+      { label: 'unused port', build: buildBracketUnused, z: chain.unusedBracket },
     ];
 
-    placements.forEach(({ label, build: buildOne, y }) => {
-      if (GeomBuild.skipAboveLimitMm(y)) return;
-      const built = buildOne(y, sources);
+    placements.forEach(({ label, build: buildOne, z }) => {
+      if (GeomBuild.skipAboveLimitMm(z)) return;
+      const built = buildOne(z, sources);
       built.group.userData.bracketLabel = label;
-      built.group.userData.attachElevationMm = y;
+      built.group.userData.attachElevationMm = z;
       grp.add(built.group);
       lanternCount += built.lanternCount;
       builtBracketCount += 1;

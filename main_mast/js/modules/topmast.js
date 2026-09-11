@@ -12,8 +12,6 @@ const TopmastModule = (() => {
   const dColH = DimResolve.resolve(CONFIRMED.columnHeightToPlatform, null);
   const dDeckT = DimResolve.resolve(null, DRAFT.platformDeckThickness);
   const dMastOverall = DimResolve.resolve(CONFIRMED.mastOverallHeight, null);
-  const dFootX = DimResolve.resolve(null, DRAFT.topmastFootOffsetX);
-  const dFootZ = DimResolve.resolve(null, DRAFT.topmastFootOffsetZ);
   const dBaseSide = DimResolve.resolve(null, DRAFT.topmastBaseSide);
   const dTopSide = DimResolve.resolve(null, DRAFT.topmastTopSide);
   const dTiers = DimResolve.resolve(null, DRAFT.topmastBraceTierCount);
@@ -34,8 +32,6 @@ const TopmastModule = (() => {
   const TOPMAST_FACE_EDGES = Object.freeze([[0, 1], [1, 2], [2, 3], [3, 0]]); // derived from square face edge pairs
 
   const dimMap = {
-    topmastFootOffsetX: dFootX,
-    topmastFootOffsetZ: dFootZ,
     topmastBaseSide: dBaseSide,
     topmastTopSide: dTopSide,
     topmastBraceTierCount: dTiers,
@@ -103,13 +99,11 @@ const TopmastModule = (() => {
   function squareRing(halfSide, yAbs) {
     const h = scene(halfSide);
     const y = scene(yAbs);
-    const ox = scene(dFootX.value);
-    const oz = scene(dFootZ.value);
     return [
-      new THREE.Vector3(ox - h, y, oz + h),
-      new THREE.Vector3(ox + h, y, oz + h),
-      new THREE.Vector3(ox + h, y, oz - h),
-      new THREE.Vector3(ox - h, y, oz - h),
+      new THREE.Vector3(-h, y, h),
+      new THREE.Vector3(h, y, h),
+      new THREE.Vector3(h, y, -h),
+      new THREE.Vector3(-h, y, -h),
     ];
   }
 
@@ -135,11 +129,10 @@ const TopmastModule = (() => {
     const barR = scene(dLadderBarDia.value / 2);
     const halfWmm = dLadderW.value / 2;
     const topY = footY + height;
-    const xCentre = dFootX.value;
-    const zRail = dFootZ.value - dTopSide.value / 2 + halfWmm;
+    const zRail = -dTopSide.value / 2 + halfWmm;
 
-    const leftX = scene(xCentre - halfWmm);
-    const rightX = scene(xCentre + halfWmm);
+    const leftX = scene(-halfWmm);
+    const rightX = scene(halfWmm);
     const z = scene(zRail);
     const yStart = scene(footY + dLadderBarDia.value);
     const yEnd = scene(topY);
@@ -272,7 +265,7 @@ const TopmastModule = (() => {
       ),
       [dLightDia.source, dLightH.source]
     );
-    light.position.set(scene(dFootX.value), scene(topY + dLightH.value / 2), scene(dFootZ.value));
+    light.position.set(0, scene(topY + dLightH.value / 2), 0);
     grp.add(light);
 
     buildLadder(grp, footY, height);

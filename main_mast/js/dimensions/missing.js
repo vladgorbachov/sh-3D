@@ -13,9 +13,37 @@ const MISSING_DIMENSIONS = DRAFT_REGISTRY.slice().concat([
   {
     module: 'light_tiers',
     parameter: 'bracketAndUnusedBracketElevations',
-    description: 'Measure the elevation above TOP DECK of: lantern bracket pair 1, lantern bracket pair 2, and the unused port bracket. They are currently carried as measured gaps above protector 2, protector 3 and collar ring 1.',
+    description: 'Measure the elevation above TOP DECK of the unused port bracket. It is currently carried as a gap above cage collar ring 1.',
     datum: 'platform TOP DECK',
     plane: 'vertical (Y)',
+  },
+  {
+    module: 'platform',
+    parameter: 'platformHatchOrientation',
+    description: 'Confirm the orientation of the oval hatch on site: the long 600 mm axis is taken as fore-aft and the 400 mm axis as athwartships.',
+    datum: 'platform deck top',
+    plane: 'horizontal (XZ)',
+  },
+  {
+    module: 'platform',
+    parameter: 'platformWidthDiscrepancy',
+    description: 'Overall width disagreement of about 100 mm: confirmed platformWidthAthwart is 8000 mm, the measured plan contour derives to 8098 mm. Both are field measurements; re-measure the overall width across the wing tips to settle it.',
+    datum: 'column centreline',
+    plane: 'horizontal (XZ), X axis',
+  },
+  {
+    module: 'platform',
+    parameter: 'columnToHatchClearance',
+    description: 'Confirm the clearance from the aft face of the column to the forward edge of the platform hatch. Currently taken as 200 mm, derived from the 160 mm ladder standoff.',
+    datum: 'column aft face',
+    plane: 'horizontal (XZ), Z axis',
+  },
+  {
+    module: 'platform',
+    parameter: 'platformAftBarLayout',
+    description: 'Establish the layout of the 50 mm bars in the aft area of the platform underside: how many, where they run, what they connect.',
+    datum: 'platform deck underside',
+    plane: 'horizontal (XZ)',
   },
   {
     module: 'equipment',

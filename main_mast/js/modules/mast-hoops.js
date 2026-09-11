@@ -40,6 +40,7 @@ const MastHoopsModule = (() => {
   const CURVE_COARSE_STEP_MM = 10; // derived from curve fit coarse grid step
   const CURVE_REFINE_START_MM = 5; // derived from curve fit refinement start step
   const CURVE_REFINE_END_MM = 0.01; // derived from curve fit refinement end step
+  const CUBIC_MID_TERM_COEFF = 3; // derived from the cubic Bernstein basis coefficient
 
   const dimMap = {
     protectorCentreStayLength: dStayLen,
@@ -81,7 +82,7 @@ const MastHoopsModule = (() => {
   }
 
   /**
-   * Azimuth from column axis: bow = +Z, aft = −Z, port = −X, starboard = +X.
+   * Azimuth from column axis on the plan.
    * @param {string|null} direction
    * @returns {number|null} rad
    */
@@ -94,66 +95,66 @@ const MastHoopsModule = (() => {
   }
 
   /**
-   * @param {{ x: number, z: number }} a
-   * @param {{ x: number, z: number }} b
+   * @param {{ stb: number, fwd: number }} a
+   * @param {{ stb: number, fwd: number }} b
    * @returns {number}
    */
   function planDistanceMm(a, b) {
-    return Math.hypot(b.x - a.x, b.z - a.z);
+    return Math.hypot(b.stb - a.stb, b.fwd - a.fwd);
   }
 
   /**
-   * @param {{ x: number, z: number }} planPt mm
-   * @param {number} yMm
+   * @param {{ stb: number, fwd: number }} planPt mm
+   * @param {number} zMm
    * @returns {THREE.Vector3}
    */
-  function planToScene(planPt, yMm) {
-    return new THREE.Vector3(scene(planPt.x), scene(yMm), scene(planPt.z));
+  function planToScene(planPt, zMm) {
+    return new THREE.Vector3(scene(planPt.fwd), scene(planPt.stb), scene(zMm));
   }
 
   /**
    * @param {THREE.Vector3} v scene
-   * @returns {{ x: number, z: number }}
+   * @returns {{ stb: number, fwd: number }}
    */
   function sceneToPlan(v) {
-    return { x: toMm(v.x), z: toMm(v.z) };
+    return { fwd: toMm(v.x), stb: toMm(v.y) };
   }
 
   /**
-   * @param {{ x: number, z: number }} p0
-   * @param {{ x: number, z: number }} p1 first control point
-   * @param {{ x: number, z: number }} p2 second control point
-   * @param {{ x: number, z: number }} p3
+   * @param {{ stb: number, fwd: number }} p0
+   * @param {{ stb: number, fwd: number }} p1 first control point
+   * @param {{ stb: number, fwd: number }} p2 second control point
+   * @param {{ stb: number, fwd: number }} p3
    * @param {number} t
-   * @returns {{ x: number, z: number }}
+   * @returns {{ stb: number, fwd: number }}
    */
   function sampleCubicPlan(p0, p1, p2, p3, t) {
     const u = 1 - t;
     const a = u * u * u;
-    const b = 3 * u * u * t;
-    const c = 3 * u * t * t;
+    const b = CUBIC_MID_TERM_COEFF * u * u * t;
+    const c = CUBIC_MID_TERM_COEFF * u * t * t;
     const d = t * t * t;
     return {
-      x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
-      z: a * p0.z + b * p1.z + c * p2.z + d * p3.z,
+      stb: a * p0.stb + b * p1.stb + c * p2.stb + d * p3.stb,
+      fwd: a * p0.fwd + b * p1.fwd + c * p2.fwd + d * p3.fwd,
     };
   }
 
   /**
-   * @param {{ x: number, z: number }} p0
-   * @param {{ x: number, z: number }} p1
-   * @param {{ x: number, z: number }} p2
-   * @param {{ x: number, z: number }} p3
+   * @param {{ stb: number, fwd: number }} p0
+   * @param {{ stb: number, fwd: number }} p1
+   * @param {{ stb: number, fwd: number }} p2
+   * @param {{ stb: number, fwd: number }} p3
    * @returns {{ lengthMm: number, maxXmm: number }}
    */
   function measureCubicPlan(p0, p1, p2, p3) {
     let lengthMm = 0;
-    let maxXmm = p0.x;
+    let maxXmm = p0.stb;
     let prev = p0;
     for (let i = 1; i <= CURVE_SAMPLE_COUNT; i += 1) {
       const pt = sampleCubicPlan(p0, p1, p2, p3, i / CURVE_SAMPLE_COUNT);
       lengthMm += planDistanceMm(prev, pt);
-      if (pt.x > maxXmm) maxXmm = pt.x;
+      if (pt.stb > maxXmm) maxXmm = pt.stb;
       prev = pt;
     }
     return { lengthMm, maxXmm };
@@ -163,20 +164,20 @@ const MastHoopsModule = (() => {
    * Solve the two curve control points so the outer bar matches the measured overall width and
    * total length. The first control point stays on the straight bar axis, so the join at C has
    * no corner.
-   * @param {{ x: number, z: number }} pointC
-   * @param {{ x: number, z: number }} pointE
+   * @param {{ stb: number, fwd: number }} pointC
+   * @param {{ stb: number, fwd: number }} pointE
    * @param {number} straightLenMm
    * @returns {{ control1: object, control2: object, widthMm: number, barLengthMm: number }}
    */
   function solveOuterBarCurve(pointC, pointE, straightLenMm) {
-    const midZ = (pointC.z + pointE.z) * HALF;
+    const midFwd = (pointC.fwd + pointE.fwd) * HALF;
     const targetWidth = dOverallWidth.value;
     const targetBarLen = dOuterBarLength.value;
     let best = null;
 
     const evaluate = (handleMm, spreadMm) => {
-      const control1 = { x: pointC.x + handleMm, z: pointC.z };
-      const control2 = { x: pointC.x + handleMm + spreadMm, z: midZ };
+      const control1 = { stb: pointC.stb + handleMm, fwd: pointC.fwd };
+      const control2 = { stb: pointC.stb + handleMm + spreadMm, fwd: midFwd };
       const m = measureCubicPlan(pointC, control1, control2, pointE);
       const widthMm = 2 * m.maxXmm;
       const barLengthMm = straightLenMm + 2 * m.lengthMm;
@@ -249,21 +250,21 @@ const MastHoopsModule = (() => {
     const weldHalfAngleRad = Math.asin((dWeldSpacing.value * HALF) / colRadiusMm);
     const straightHalf = dCrossStraight.value * HALF;
 
-    const pointA = { x: 0, z: colRadiusMm };
-    const pointB = { x: 0, z: colRadiusMm + dStayLen.value };
-    const pointC = { x: straightHalf, z: pointB.z };
-    const pointD = { x: -straightHalf, z: pointB.z };
+    const pointA = { stb: 0, fwd: colRadiusMm };
+    const pointB = { stb: 0, fwd: colRadiusMm + dStayLen.value };
+    const pointC = { stb: straightHalf, fwd: pointB.fwd };
+    const pointD = { stb: -straightHalf, fwd: pointB.fwd };
     const pointE = {
-      x: colRadiusMm * Math.sin(weldHalfAngleRad),
-      z: colRadiusMm * Math.cos(weldHalfAngleRad),
+      stb: colRadiusMm * Math.sin(weldHalfAngleRad),
+      fwd: colRadiusMm * Math.cos(weldHalfAngleRad),
     };
-    const pointF = { x: -pointE.x, z: pointE.z };
+    const pointF = { stb: -pointE.stb, fwd: pointE.fwd };
 
     const fit = solveOuterBarCurve(pointC, pointE, dCrossStraight.value);
     const stbdControl1 = fit.control1;
     const stbdControl2 = fit.control2;
-    const portControl1 = { x: -stbdControl1.x, z: stbdControl1.z };
-    const portControl2 = { x: -stbdControl2.x, z: stbdControl2.z };
+    const portControl1 = { stb: -stbdControl1.stb, fwd: stbdControl1.fwd };
+    const portControl2 = { stb: -stbdControl2.stb, fwd: stbdControl2.fwd };
 
     return {
       pointA,
@@ -286,30 +287,30 @@ const MastHoopsModule = (() => {
   /**
    * Place the shared plan geometry at one elevation (constant Y).
    * @param {object} plan
-   * @param {number} baseYmm
+   * @param {number} baseZmm
    * @returns {object}
    */
-  function buildProtectorAtElevation(plan, baseYmm) {
+  function buildProtectorAtElevation(plan, baseZmm) {
     const {
       pointC, pointD, pointE, pointF,
       stbdControl1, stbdControl2, portControl1, portControl2,
     } = plan;
 
     const portCurve = new THREE.CubicBezierCurve3(
-      planToScene(pointD, baseYmm),
-      planToScene(portControl1, baseYmm),
-      planToScene(portControl2, baseYmm),
-      planToScene(pointF, baseYmm)
+      planToScene(pointD, baseZmm),
+      planToScene(portControl1, baseZmm),
+      planToScene(portControl2, baseZmm),
+      planToScene(pointF, baseZmm)
     );
     const straightCurve = new THREE.LineCurve3(
-      planToScene(pointD, baseYmm),
-      planToScene(pointC, baseYmm)
+      planToScene(pointD, baseZmm),
+      planToScene(pointC, baseZmm)
     );
     const stbdCurve = new THREE.CubicBezierCurve3(
-      planToScene(pointC, baseYmm),
-      planToScene(stbdControl1, baseYmm),
-      planToScene(stbdControl2, baseYmm),
-      planToScene(pointE, baseYmm)
+      planToScene(pointC, baseZmm),
+      planToScene(stbdControl1, baseZmm),
+      planToScene(stbdControl2, baseZmm),
+      planToScene(pointE, baseZmm)
     );
 
     const crossPath = new THREE.CurvePath();
@@ -319,7 +320,7 @@ const MastHoopsModule = (() => {
 
     return {
       ...plan,
-      baseYmm,
+      baseZmm,
       portCurve,
       straightCurve,
       stbdCurve,
@@ -329,8 +330,8 @@ const MastHoopsModule = (() => {
   }
 
   /**
-   * @param {{ x: number, z: number }} a
-   * @param {{ x: number, z: number }} b
+   * @param {{ stb: number, fwd: number }} a
+   * @param {{ stb: number, fwd: number }} b
    * @returns {boolean}
    */
   function planPointsMatch(a, b) {
@@ -371,24 +372,25 @@ const MastHoopsModule = (() => {
       );
     }
 
-    const yShift = candidate.baseYmm - reference.baseYmm;
+    const verticalShiftMm = candidate.baseZmm - reference.baseZmm;
     const pathSteps = RENDER_CONFIG.PROTECTOR_CURVE_SEGMENTS * reference.crossPath.curves.length;
     for (let s = 0; s <= pathSteps; s += 1) {
       const t = s / pathSteps;
       const refPt = reference.crossPath.getPointAt(t);
       const candPt = candidate.crossPath.getPointAt(t);
-      const dx = Math.abs(toMm(candPt.x - refPt.x));
-      const dz = Math.abs(toMm(candPt.z - refPt.z));
-      const dy = toMm(candPt.y - refPt.y);
+      const dFwd = Math.abs(toMm(candPt.x - refPt.x));
+      const dStb = Math.abs(toMm(candPt.y - refPt.y));
+      const dZ = toMm(candPt.z - refPt.z);
       if (
-        dx > GEOMETRY_MATCH_TOLERANCE_MM
-        || dz > GEOMETRY_MATCH_TOLERANCE_MM
-        || Math.abs(dy - yShift) > GEOMETRY_MATCH_TOLERANCE_MM
+        dFwd > GEOMETRY_MATCH_TOLERANCE_MM
+        || dStb > GEOMETRY_MATCH_TOLERANCE_MM
+        || Math.abs(dZ - verticalShiftMm) > GEOMETRY_MATCH_TOLERANCE_MM
       ) {
         console.error(
           `[mast_hoops] protector ${protectorIndex} 3D geometry differs from protector 1 `
-          + `beyond Y translation (ΔX ${dx.toFixed(2)} mm, ΔZ ${dz.toFixed(2)} mm, `
-          + `ΔY ${dy.toFixed(2)} mm, expected ΔY ${yShift.toFixed(2)} mm)`
+          + `beyond vertical translation (Δfore-aft ${dFwd.toFixed(2)} mm, `
+          + `Δathwartships ${dStb.toFixed(2)} mm, `
+          + `Δvertical ${dZ.toFixed(2)} mm, expected ${verticalShiftMm.toFixed(2)} mm)`
         );
         break;
       }
@@ -434,10 +436,10 @@ const MastHoopsModule = (() => {
    */
   function addProtectorMeshes(grp, geom, tubeRadius, sources) {
     const beforeCount = countProtectorBars(grp);
-    const { pointA, pointB, portCurve, straightCurve, stbdCurve, baseYmm } = geom;
+    const { pointA, pointB, portCurve, straightCurve, stbdCurve, baseZmm } = geom;
     const stay = GeomBuild.pipe(
-      planToScene(pointA, baseYmm),
-      planToScene(pointB, baseYmm),
+      planToScene(pointA, baseZmm),
+      planToScene(pointB, baseZmm),
       tubeRadius,
       sources
     );
@@ -461,8 +463,8 @@ const MastHoopsModule = (() => {
   }
 
   /**
-   * @param {{ x: number, z: number }} planPt
-   * @param {Array<{ x: number, z: number }>} weldPoints
+   * @param {{ stb: number, fwd: number }} planPt
+   * @param {Array<{ stb: number, fwd: number }>} weldPoints
    * @returns {boolean}
    */
   function isColumnWeldPoint(planPt, weldPoints) {
@@ -484,7 +486,7 @@ const MastHoopsModule = (() => {
     rows.forEach(([label, pt]) => {
       console.info(
         `[mast_hoops] protector point ${label}: `
-        + `x=${pt.x.toFixed(1)} z=${pt.z.toFixed(1)} mm`
+        + `x=${pt.stb.toFixed(1)} z=${pt.fwd.toFixed(1)} mm`
       );
     });
     console.info(
@@ -522,7 +524,7 @@ const MastHoopsModule = (() => {
     const {
       pointA, pointB, pointC, pointD, pointE, pointF,
       portControl1, portControl2, stbdControl1, stbdControl2,
-      crossPath, crossBarLengthMm, baseYmm, barDiameterMm,
+      crossPath, crossBarLengthMm, baseZmm, barDiameterMm,
     } = geom;
 
     const weldPoints = [pointA, pointE, pointF];
@@ -532,9 +534,9 @@ const MastHoopsModule = (() => {
     for (let s = 0; s <= curveSteps; s += 1) {
       const t = s / curveSteps;
       planVertices.push({
-        x: pointA.x + (pointB.x - pointA.x) * t,
-        z: pointA.z + (pointB.z - pointA.z) * t,
-        yMm: baseYmm,
+        stb: pointA.stb + (pointB.stb - pointA.stb) * t,
+        fwd: pointA.fwd + (pointB.fwd - pointA.fwd) * t,
+        zMm: baseZmm,
       });
     }
 
@@ -543,35 +545,35 @@ const MastHoopsModule = (() => {
       const scenePt = crossPath.getPointAt(s / pathSteps);
       planVertices.push({
         ...sceneToPlan(scenePt),
-        yMm: toMm(scenePt.y),
+        zMm: toMm(scenePt.z),
       });
     }
 
     planVertices.forEach((pt) => {
-      if (pt.z <= PLAN_FORWARD_MIN_Z_MM) {
+      if (pt.fwd <= PLAN_FORWARD_MIN_Z_MM) {
         console.error(
-          `[mast_hoops] protector vertex (${pt.x.toFixed(1)}, ${pt.z.toFixed(1)}) `
+          `[mast_hoops] protector vertex (${pt.stb.toFixed(1)}, ${pt.fwd.toFixed(1)}) `
           + `is not forward of column centre (z > 0 required)`
         );
       }
     });
 
     planVertices.forEach((pt) => {
-      const radial = Math.hypot(pt.x, pt.z);
+      const radial = Math.hypot(pt.stb, pt.fwd);
       if (radial + COLUMN_INSIDE_TOLERANCE_MM < colRadiusMm && !isColumnWeldPoint(pt, weldPoints)) {
         console.error(
-          `[mast_hoops] protector vertex (${pt.x.toFixed(1)}, ${pt.z.toFixed(1)}) `
+          `[mast_hoops] protector vertex (${pt.stb.toFixed(1)}, ${pt.fwd.toFixed(1)}) `
           + `lies inside column radius ${colRadiusMm.toFixed(1)} mm `
           + `(only weld points A, E, F may touch the wall)`
         );
       }
     });
 
-    const yMin = planVertices.reduce((min, pt) => Math.min(min, pt.yMm), Infinity);
-    const yMax = planVertices.reduce((max, pt) => Math.max(max, pt.yMm), -Infinity);
-    if (yMax - yMin > barDiameterMm + COLUMN_INSIDE_TOLERANCE_MM) {
+    const zMin = planVertices.reduce((min, pt) => Math.min(min, pt.zMm), Infinity);
+    const yMax = planVertices.reduce((max, pt) => Math.max(max, pt.zMm), -Infinity);
+    if (yMax - zMin > barDiameterMm + COLUMN_INSIDE_TOLERANCE_MM) {
       console.error(
-        `[mast_hoops] protector vertices span ${(yMax - yMin).toFixed(1)} mm in Y `
+        `[mast_hoops] protector vertices span ${(yMax - zMin).toFixed(1)} mm in Y `
         + `(max ${barDiameterMm.toFixed(1)} mm for bar diameter)`
       );
     }
@@ -580,13 +582,14 @@ const MastHoopsModule = (() => {
       const t = s / curveSteps;
       const portPt = sampleCubicPlan(pointD, portControl1, portControl2, pointF, t);
       const stbdPt = sampleCubicPlan(pointC, stbdControl1, stbdControl2, pointE, t);
-      const mirroredStbd = { x: -stbdPt.x, z: stbdPt.z };
-      const dx = Math.abs(portPt.x - mirroredStbd.x);
-      const dz = Math.abs(portPt.z - mirroredStbd.z);
-      if (dx > MIRROR_PLAN_TOLERANCE_MM || dz > MIRROR_PLAN_TOLERANCE_MM) {
+      const mirroredStbd = { stb: -stbdPt.stb, fwd: stbdPt.fwd };
+      const dStbMirror = Math.abs(portPt.stb - mirroredStbd.stb);
+      const dFwdMirror = Math.abs(portPt.fwd - mirroredStbd.fwd);
+      if (dStbMirror > MIRROR_PLAN_TOLERANCE_MM || dFwdMirror > MIRROR_PLAN_TOLERANCE_MM) {
         console.error(
           `[mast_hoops] port and starboard curved ends are not mirror images `
-          + `(Δx ${dx.toFixed(2)} mm, Δz ${dz.toFixed(2)} mm at t=${t.toFixed(3)})`
+          + `(Δathwartships ${dStbMirror.toFixed(2)} mm, Δfore-aft ${dFwdMirror.toFixed(2)} mm `
+          + `at t=${t.toFixed(3)})`
         );
         break;
       }
@@ -617,7 +620,7 @@ const MastHoopsModule = (() => {
 
     if (dDirection.value !== 'bow') {
       console.error(
-        `[mast_hoops] protectorDirection is "${dDirection.value}" — only bow (+Z) centre stay is implemented`
+        `[mast_hoops] protectorDirection is "${dDirection.value}" — only bow centre stay is implemented`
       );
     }
 
@@ -654,19 +657,19 @@ const MastHoopsModule = (() => {
     grp.name = 'MAST_HOOPS';
     let builtCount = 0;
 
-    elevations.forEach((yMm, idx) => {
-      if (GeomBuild.skipAboveLimitMm(yMm)) return;
-      const instance = buildProtectorAtElevation(plan, yMm);
-      if (idx === 0) {
+    elevations.forEach((zMm, idFwd) => {
+      if (GeomBuild.skipAboveLimitMm(zMm)) return;
+      const instance = buildProtectorAtElevation(plan, zMm);
+      if (idFwd === 0) {
         referenceInstance = instance;
         derivedCrossLengthMm = validateProtector(instance, colRadius);
       } else {
-        validateProtectorUniformity(referenceInstance, instance, idx + 1);
+        validateProtectorUniformity(referenceInstance, instance, idFwd + 1);
       }
       const parts = addProtectorMeshes(grp, instance, tubeR, sources);
-      if (AttachmentElevations.isCombinedElevation(yMm)) {
+      if (AttachmentElevations.isCombinedElevation(zMm)) {
         parts.forEach((part) => {
-          part.userData.combinedAssemblyElevationMm = yMm;
+          part.userData.combinedAssemblyElevationMm = zMm;
           part.userData.combinedAssemblyMember = 'protector';
         });
       }
