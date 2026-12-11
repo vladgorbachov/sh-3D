@@ -1,8 +1,0 @@
-{
-  "name": "sh-3d",
-  "private": true,
-  "scripts": {
-    "build": "node scripts/build-offline.mjs",
-    "test:geometry": "node main_mast/tools/geometry-tests.js"
-  }
-}
